@@ -1416,7 +1416,7 @@ function footBox(x, y) {
   const X = Math.round(x), Y = Math.round(y);
   return [X - 6, Y - 5, X + 6, Y + 1];
 }
-function footHits(S, x, y, excuse) {
+export function footHits(S, x, y, excuse) {
   const [x0, y0, x1, y1] = footBox(x, y);
   if (x0 < 0 || y0 < 0 || x1 > S.PW || y1 > S.PH) return 1;
   const W1 = S.PW + 1, I = S.integ, n = I[y1 * W1 + x1] - I[y0 * W1 + x1] - I[y1 * W1 + x0] + I[y0 * W1 + x0];

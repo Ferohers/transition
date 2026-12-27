@@ -8,6 +8,7 @@ use std::sync::Arc;
 pub(super) struct Snapshot {
     id: FileIdentity,
     ledger: Arc<Value>,
+    stamp: Option<String>,
 }
 
 impl std::fmt::Debug for Snapshot {
@@ -27,6 +28,44 @@ impl HiveManager {
     /// from an unreadable file instead of announcing an empty, healthy floor.
     pub fn monitored_tasks(&mut self) -> (Arc<Value>, bool) {
         self.checked_snapshot_at(md_core::time::now_ms())
+    }
+
+    /// A comparison key for the browser only. Reuse it under exactly the same
+    /// validation rules as the immutable ledger. Never stamp a failed read.
+    pub fn browser_tasks(&mut self, since: Option<&str>) -> Option<Value> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let (ledger, valid) = self.monitored_tasks();
+        if !valid || !ledger["tasks"].is_array() {
+            return None;
+        }
+        let Some(since) = since else {
+            return Some(Arc::unwrap_or_clone(ledger));
+        };
+        let revision = || {
+            let mut hash = DefaultHasher::new();
+            self.home.hash(&mut hash);
+            let scope = hash.finish();
+            ledger.hash(&mut hash);
+            format!("{scope:016x}.{:016x}", hash.finish())
+        };
+        let stamp = match &mut self.snapshot {
+            Some(saved) => saved.stamp.get_or_insert_with(revision).clone(),
+            None => revision(),
+        };
+        if stamp == since {
+            return Some(serde_json::json!({"stamp": stamp}));
+        }
+        // A fresh floor can start without a file. Losing one on the same
+        // floor must not erase a board already displayed in the browser.
+        if ledger["tasks"].as_array()?.is_empty()
+            && since.split('.').next() == stamp.split('.').next()
+            && !matches!(self.root()?.join("tasks.json").try_exists(), Ok(true))
+        {
+            return None;
+        }
+        let mut result = Arc::unwrap_or_clone(ledger);
+        result["stamp"] = Value::String(stamp);
+        Some(result)
     }
 
     fn snapshot_at(&mut self, now: u64) -> Arc<Value> {
@@ -62,6 +101,7 @@ impl HiveManager {
             self.snapshot = Some(Snapshot {
                 id,
                 ledger: Arc::clone(&ledger),
+                stamp: None,
             });
         }
         (ledger, true)
@@ -88,6 +128,11 @@ mod tests {
         hive.snapshot_at(0);
         assert!(hive.snapshot.is_none());
         let old = hive.snapshot_at(u64::MAX);
+        let initial = hive.browser_tasks(Some("")).unwrap();
+        let stamp = initial["stamp"].as_str();
+        assert!(hive.snapshot.as_ref().unwrap().stamp.is_some());
+        let mut restarted = HiveManager::new(Some(dir.clone()));
+        assert_eq!(restarted.browser_tasks(stamp), Some(json!({"stamp":stamp})));
         assert!(old.get("_history").is_none());
         hive.set_home(Some(dir.clone()));
         assert!(Arc::ptr_eq(&old, &hive.task_snapshot()));
@@ -107,11 +152,13 @@ mod tests {
         hive.snapshot_at(u64::MAX);
         assert!(hive.snapshot.is_some());
         fs::remove_file(&path).unwrap();
+        assert!(hive.browser_tasks(stamp).is_none(), "a missing ledger must not clear an existing board");
         assert_eq!(hive.task_snapshot()["tasks"], json!([]));
         fs::write(&path, first.to_string()).unwrap();
         hive.snapshot_at(u64::MAX);
         hive.set_home(Some(dir.join("second")));
         assert!(hive.snapshot.is_none());
+        assert_eq!(hive.browser_tasks(stamp).unwrap()["tasks"], json!([]));
         assert_eq!(hive.task_snapshot()["tasks"], json!([]));
         let large = hive.ensure_hive().unwrap().join("tasks.json");
         fs::write(

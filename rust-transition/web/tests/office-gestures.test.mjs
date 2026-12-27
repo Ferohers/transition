@@ -343,3 +343,11 @@ test('viewed from behind, both typing hands stay hidden and strokes move only sl
     assert.ok(writes.every(([x, y, color]) => (x <= 3 || x >= 14) && y >= 14 && y < 25 && color >= 4));
   }
 });
+
+test('short adjacent IDs do not all stretch at once', () => {
+  const seeds = Array.from({ length: 20 }, (_, i) => 97 + i);
+  for (let t = 0; t < 240; t += .25) {
+    const moving = seeds.filter(seed => ['shift','stretch'].includes(idlePose(t, seed)));
+    assert.ok(moving.length < 6, String(t));
+  }
+});

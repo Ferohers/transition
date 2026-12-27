@@ -163,6 +163,64 @@ async function checkGuestCleanup(page) {
   }
 }
 
+// Reproduce a navigation between Application.init and renderer assignment.
+async function checkInterruptedMount(page, api, officeTheme) {
+  await page.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').find(r => r.name.endsWith('/assets/StationFloor-C8oG0qID.js')).name;
+    const { a: Application } = await import(url);
+    const init = Application.prototype.init;
+    Application.prototype.init = async function(options) {
+      Application.prototype.init = async function(next) {
+        Application.prototype.init = init;
+        await init.call(this, next);
+        window.liveFloor = this;
+      };
+      await new Promise(resolve => { window.resumeFloor = resolve; });
+      await init.call(this, options);
+      window.lateFloor = this;
+    };
+  });
+  await api('PATCH', 'config', { officeTheme: officeTheme === 'office' ? 'starhike' : 'office' });
+  await page.waitForFunction(() => !!window.resumeFloor, null, { timeout: 5000 });
+  await api('PATCH', 'config', { officeTheme });
+  await page.locator('[data-home-tag][data-place]').first().waitFor({ state: 'attached', timeout: 10000 });
+  await page.evaluate(() => window.resumeFloor());
+  await page.waitForFunction(() => window.lateFloor?.renderer === null, null, { timeout: 5000 });
+  if (officeTheme === 'office') {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    // WebKit updates the floor's existing MediaQueryList on a later frame.
+    // Wait for its motion handler to leave the 12 FPS reduced-motion mode.
+    await page.waitForFunction(() => window.liveFloor.ticker.maxFPS > 12);
+    const fade = await page.evaluate(async () => {
+      const url = performance.getEntriesByType('resource').find(r => r.name.endsWith('/assets/ui-CyUfM8WT.js')).name;
+      const { eb: store } = await import(url);
+      const { ticker, stage } = window.liveFloor;
+      const targets = [];
+      function visit(node) {
+        if (node.eventMode === 'static' && node.cursor === 'pointer') targets.push(node);
+        node.children?.forEach(visit);
+      }
+      visit(stage);
+      // Drive the real simulation clock without waiting for wall timers.
+      let time = performance.now();
+      const step = () => ticker.update(time += 100);
+      for (let i = 0; i < 8; i++) step();
+      store.setState(s => ({ agents: s.agents.filter(a => a.id !== 'designer') }));
+      const leaving = targets.filter(node => node.eventMode === 'none');
+      if (leaving.length !== 1) return { leaving: leaving.length };
+      const [sprite] = leaving;
+      step();
+      const first = sprite.alpha;
+      step();
+      const second = sprite.alpha;
+      for (let i = 0; i < 6; i++) step();
+      return { fading: 1 > first && first > second && second > 0, destroyed: sprite.destroyed };
+    });
+    assert.deepEqual(fade, { fading: true, destroyed: true });
+  }
+  await page.evaluate(() => { delete window.resumeFloor; delete window.lateFloor; delete window.liveFloor; });
+}
+
 const base = new URL(process.env.OFFICE_SMOKE_URL);
 const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
 const engine = process.env.OFFICE_SMOKE_ENGINE || 'chromium';
@@ -227,6 +285,10 @@ try {
   const plaque = seated.locator('[data-home-tag-open]');
   assert.equal(await plaque.textContent(), 'Orchestrator');
   assert.equal(await seated.getAttribute('data-plate'), 'brass');
+  assert.ok(await plaque.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.backgroundImage === 'none' && style.getPropertyValue('--plate').trim() === style.getPropertyValue('--p').trim();
+  }), 'Seated names use the same plain paper as the Office');
   assert.ok((await plaque.boundingBox()).height < 18, 'The plaque stays compact');
   const researcher = page.locator('[data-home-tag="researcher"]');
   await page.mouse.click(...await spriteCenter(researcher));
@@ -452,6 +514,7 @@ try {
       await large.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-plate="brass"]').length === 25);
     }
     assert.equal(await large.locator('.floor-demo').count(), 0);
+    await checkInterruptedMount(large, api, officeTheme);
     assert.deepEqual(errors, []);
   }
   console.log(engine, 'Floor poses, labels, selection, reduced motion and 24 residents passed');

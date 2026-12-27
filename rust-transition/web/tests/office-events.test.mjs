@@ -226,6 +226,23 @@ test('live board popup lists live cards, sorts completed newest-first, and suppo
   assert.equal(todoLi.textContent, 'HAR-3 · Active task');
   assert.equal(todoLi.children[0].textContent, 'In progress');
   todoDlg.close();
+  for (const count of [2000, 10000]) {
+    const cards = Array.from({length: count}, (_, i) => ({
+      status: 'done', title: 'İstanbul · مرحبا · ' + i, completedAt: String(1700000000000 + i),
+    }));
+    cards[0].completedAt = '2026-01-02T00:00:00Z';
+    inspectLiveBoard(host, 'done', cards);
+    const dialog = host.children.at(-1);
+    const rows = dialog.children.find(c => c.tag === 'ul').children;
+    assert.equal(rows.length, 100);
+    assert.equal(rows[0].textContent, cards[0].title);
+    assert.equal(rows[1].textContent, cards.at(-1).title);
+    const more = dialog.children.at(-1);
+    for (let i = 100; i < count; i += 100) more.onclick();
+    assert.equal(rows.length, count);
+    assert.ok(more.removed);
+    dialog.close();
+  }
 });
 
 test('board trips follow new assignments, changes of owner and confirmed completions only', () => {

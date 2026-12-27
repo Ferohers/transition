@@ -1,8 +1,8 @@
 import { socialFloor, reportAnimation, recordPose, socialFrame, drawBridgeDraft } from "../src/office-social.js";
-import { deskSignal, travelPose, seatEase, stepSpeed } from "../src/office-motion.js";
+import { floorPace, floorClock, deskSignal, attentionAlpha, travelPose, chairContact, seatEase, stepSpeed, segmentDirection, smoothDeskActivity } from "../src/office-motion.js";
 import { crewPose, crewStrip } from "../src/office-crew-poses.js";
 import { deskActivity } from "../src/office-gestures.js";
-import { installCanvasDamage, nextFrameTime, stationDepth, stationFront, stationRect, updatePanelLights } from "../src/office-render.js";
+import { bubbleText, floorResolution, watchFloorSize, floorDisposer, installCanvasDamage, nextFrameTime, stationDepth, stationFront, stationRect, updatePanelLights } from "../src/office-render.js";
 import { floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { stationTask } from "../src/office-station-task.js";
 import { inspectDemoBoard } from "../src/office-demo-boards.js";
@@ -14,7 +14,7 @@ const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./browserAll-CF3ojrs3.
 import { _ as __vitePreload, g as getDefaultExportFromCjs, n as reactExports, l as jsxRuntimeExports, t as useTranslation } from "./index-ChdtDDPz.js";
 import { a7 as LINE_PLACEHOLDERS, eb as useStore, aq as OWN_CAPS, d2 as presetIdOf, bJ as floorLookOf, dl as resolveLook, bI as floorActionWord, bE as exitWordKey } from "./ui-CyUfM8WT.js";
 import { g as colors, k as floorEdge, O as OFFICE_EDGE, h as doneStampOf, E as waitsOnHuman, m as floorPowerPreference, w as recordFloorRenderer, x as rectFrame, F as walkFrame, l as floorFrame, G as watchTaskLedger, u as readTaskLedger, H as watchWindowOfficeAsleep } from "./index--nBMM_aP.js";
-import { g as cellCentre, w as route, C as seatRoute, M as wanderTarget, f as byDepth, N as worldShape, j as inside, G as shapePoints, c as buildScenePlan, s as ownStopPicker, E as EXCHANGE_HOLD_MS, q as ownPackLines, l as linePicker, v as pickVisit, J as spreadSpot, H as sideFit, y as seatPose, p as ownChairKey, u as personKey, h as chairOf, x as safeAgent, I as slotLines } from "./themeCatalog-CVKmJPh3.js";
+import { footHits, g as cellCentre, w as route, C as seatRoute, M as wanderTarget, f as byDepth, N as worldShape, j as inside, G as shapePoints, c as buildScenePlan, s as ownStopPicker, E as EXCHANGE_HOLD_MS, q as ownPackLines, l as linePicker, v as pickVisit, J as spreadSpot, H as sideFit, y as seatPose, p as ownChairKey, u as personKey, h as chairOf, x as safeAgent, I as slotLines } from "./themeCatalog-CVKmJPh3.js";
 import { lookColumn } from "./lookArt-BobBg7Xf.js";
 var ExtensionType = /* @__PURE__ */ ((ExtensionType2) => {
   ExtensionType2["Application"] = "application";
@@ -26997,23 +26997,6 @@ function planInitFailure(err, attemptsUsed, opts = {}) {
 }
 const LERP_SPEED = 0.08;
 const EASE_HZ = 30;
-function watchDevicePixelRatio(win, onChange) {
-  let mq = null;
-  const fire = () => {
-    mq?.removeEventListener("change", fire);
-    arm();
-    onChange(win.devicePixelRatio || 1);
-  };
-  const arm = () => {
-    mq = win.matchMedia(`(resolution: ${win.devicePixelRatio || 1}dppx)`);
-    mq.addEventListener("change", fire);
-  };
-  arm();
-  return () => {
-    mq?.removeEventListener("change", fire);
-    mq = null;
-  };
-}
 function grownOrigin(start, size, mapSize, view, z) {
   const span = view / z;
   const lo = span >= mapSize ? (mapSize - span) / 2 : Math.min(Math.max(start + size / 2 - span / 2, 0), mapSize - span);
@@ -27420,8 +27403,7 @@ const ERRAND_WATCHDOG_MS = 2e4;
 function sitDraw(p2) {
   const c2 = p2.chair ?? (p2.seated ? p2.seat : null);
   if (!c2) return null;
-  const s2 = p2.step, f2 = s2 ? Math.min(1, s2.t / (s2.ms || 1)) : 1;
-  return { seat: c2, k: p2.seated ? 1 : s2 ? s2.sit ? f2 : 1 - f2 : 1 };
+  return { seat: c2, k: p2.step ? chairContact(p2.step) : 1 };
 }
 class Crew {
   pace = restPace();
@@ -27445,7 +27427,7 @@ class Crew {
   /** Recent floor events, newest last (at most 50). */
   events = [];
   constructor(SM, rules, rand = Math.random, opts = {}) {
-    this.traffic = floorTraffic(SM.M.tw * 0.8);
+    this.traffic = floorTraffic(SM.M.tw * 0.8, (x, y) => !footHits(SM, x, y));
     this.SM = SM;
     this.rand = rand;
     this.gap = opts.coffeeGap ?? COFFEE_GAP;
@@ -27673,7 +27655,7 @@ class Crew {
     const c2 = p2.chair, a2 = this.SM.approach.get(c2), L = Math.hypot(a2[0] - c2.x, a2[1] - c2.y) || 1;
     p2.seated = false;
     p2.moving = false;
-    p2.step = { from: [p2.x, p2.y], to: a2, t: 0, ms: SEAT_STEP_MS * Math.max(0.2, Math.min(1, Math.hypot(a2[0] - p2.x, a2[1] - p2.y) / L)), sit: false };
+    p2.step = { start: p2.step ? chairContact(p2.step) : 1, from: [p2.x, p2.y], to: a2, t: 0, ms: SEAT_STEP_MS * Math.max(0.2, Math.min(1, Math.hypot(a2[0] - p2.x, a2[1] - p2.y) / L)), sit: false };
   }
   /** The seat step into p's own seat, from where it is (its approach spot, or part-way out). */
   stepIn(p2) {
@@ -27681,7 +27663,7 @@ class Crew {
     p2.chair = s2;
     p2.path = [];
     p2.moving = false;
-    p2.step = { from: [p2.x, p2.y], to: [s2.x, s2.y], t: 0, ms: SEAT_STEP_MS * Math.max(0.2, Math.min(1, Math.hypot(s2.x - p2.x, s2.y - p2.y) / L)), sit: true };
+    p2.step = { start: p2.step ? chairContact(p2.step) : 0, from: [p2.x, p2.y], to: [s2.x, s2.y], t: 0, ms: SEAT_STEP_MS * Math.max(0.2, Math.min(1, Math.hypot(s2.x - p2.x, s2.y - p2.y) / L)), sit: true };
   }
   /** Plain floor to (tx, ty); in a chair, the seat step out to its approach spot first. Chairs are solid for
    *  every walk, the walker's own included. */
@@ -27986,7 +27968,6 @@ class Crew {
     }
   }
   tick(dt) {
-    dt = Math.max(0, Math.min(80, dt));
     this.t += dt;
     for (const p2 of this.people.values()) this.traffic.track(p2, p2.x, p2.y);
     for (const p2 of this.people.values()) {
@@ -28116,7 +28097,7 @@ class Crew {
       p2.yieldGrace = 0;
       this.traffic.track(p2, nextX, nextY);
       p2.moving = true;
-      p2.dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
+      p2.dir = segmentDirection(p2.dir, dx, dy, dx, dy);
       if (this.bridge) {
         p2.drawFacing = travelPose(p2, p2.dir, Math.min(step, d2), tx - nextX, ty - nextY,
           nextWp ? nextWp[0] - tx : 0, nextWp ? nextWp[1] - ty : 0, !nextWp);
@@ -28388,30 +28369,6 @@ function boardNotes(rect, askMe, cards, ask, onFloor) {
   ];
   return [...notesIn(rect, kinds), ...askMe ? notesIn(askMe, Array.from({ length: ask }, () => "ask")) : []];
 }
-function teardownFloor(app, frees) {
-  const canvas = app?.canvas;
-  try {
-    app.ticker?.stop();
-  } catch {
-  }
-  for (const free of frees) {
-    try {
-      free();
-    } catch {
-    }
-  }
-  try {
-    app.destroy(true, { children: true });
-  } catch {
-  }
-  if (canvas) {
-    try {
-      canvas.width = 0;
-      canvas.height = 0;
-    } catch {
-    }
-  }
-}
 function binaryAlpha(px) {
   for (let i2 = 3; i2 < px.data.length; i2 += 4) {
     const a2 = px.data[i2];
@@ -28549,11 +28506,16 @@ function sceneScale(deviceScale, b2, maxTexels = SCENE_MAX_TEXELS) {
   const want = Math.max(1, Math.ceil(deviceScale - 1e-9));
   return Math.max(1, Math.min(want, Math.floor(maxTexels / Math.max(b2.w, b2.h))));
 }
-function deviceRect(b2, r2, W, H2) {
+function deviceRect(b2, r2, W, H2, out) {
   if (!(b2.maxX > b2.minX && b2.maxY > b2.minY)) return null;
   const x0 = Math.max(0, Math.floor(b2.minX * r2) - 1), y0 = Math.max(0, Math.floor(b2.minY * r2) - 1);
   const x1 = Math.min(W, Math.ceil(b2.maxX * r2) + 1), y1 = Math.min(H2, Math.ceil(b2.maxY * r2) + 1);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  if (x1 <= x0 || y1 <= y0) return null;
+  out.x = x0;
+  out.y = y0;
+  out.w = x1 - x0;
+  out.h = y1 - y0;
+  return out;
 }
 const union = (a2, b2) => {
   const x2 = Math.min(a2.x, b2.x), y2 = Math.min(a2.y, b2.y);
@@ -28590,33 +28552,67 @@ function mergeRects(rects, maxRects = 6) {
   }
   return out2;
 }
+// Cache only nodes visited this frame. Parent revisions invalidate descendants,
+// including children whose own local transform and texture have not changed.
 class DamageTracker {
   view = null;
-  last = /* @__PURE__ */ new Map();
-  /** Draw it all next frame (context restored, an outside draw, a test). */
+  nodes = new Map();
+  dirty = [];
+  bounds = new Bounds();
+  frameId = 0;
   invalidate() {
     this.view = null;
   }
-  frame(view, now, always, W, H2, maxRects = 6) {
-    const prev = this.last;
-    this.last = now;
-    if (view !== this.view) {
-      this.view = view;
-      return "full";
+  mark(node, inherited, sig, draw) {
+    let prev = this.nodes.get(node);
+    if (!prev) this.nodes.set(node, prev = {});
+    prev.seen = this.frameId;
+    const texture = node.texture, frame = texture?.frame;
+    if (!inherited && prev.parent === node.parent?.uid && prev.tick === node._didContainerChangeTick &&
+        prev.view === node._didViewChangeTick && prev.z === node.zIndex && prev.sig === sig &&
+        prev.tex === texture?.uid && prev.x === frame?.x && prev.y === frame?.y &&
+        prev.w === frame?.width && prev.h === frame?.height && prev.renderable === node.renderable) return false;
+    prev.parent = node.parent?.uid;
+    prev.tick = node._didContainerChangeTick;
+    prev.view = node._didViewChangeTick;
+    prev.z = node.zIndex;
+    prev.sig = sig;
+    prev.renderable = node.renderable;
+    prev.tex = texture?.uid;
+    prev.x = frame?.x;
+    prev.y = frame?.y;
+    prev.w = frame?.width;
+    prev.h = frame?.height;
+    if (draw) {
+      const old = prev.rect;
+      if (old) this.dirty.push(old);
+      prev.rect = node.visible && node.renderable ? deviceRect(node.getBounds(false, this.bounds), this.r, this.w, this.h, prev.spare ?? {}) : null;
+      prev.spare = old;
+      if (prev.rect) this.dirty.push(prev.rect);
     }
-    const dirty = [...always];
-    for (const [k2, d2] of now) {
-      const p2 = prev.get(k2);
-      if (p2 && p2.sig === d2.sig && sameRect(p2.rect, d2.rect)) continue;
-      if (p2?.rect) dirty.push(p2.rect);
-      if (d2.rect) dirty.push(d2.rect);
+    return true;
+  }
+  frame(view, visit, stage, r, w, h) {
+    this.frameId++;
+    this.r = r;
+    this.w = w;
+    this.h = h;
+    const full = view !== this.view;
+    this.view = view;
+    this.dirty.length = 0;
+    visit(stage, full);
+    for (const node of this.nodes.keys()) {
+      const prev = this.nodes.get(node);
+      if (prev.seen === this.frameId) continue;
+      if (prev.rect) this.dirty.push(prev.rect);
+      this.nodes.delete(node);
     }
-    for (const [k2, p2] of prev) if (!now.has(k2) && p2.rect) dirty.push(p2.rect);
-    const rects = mergeRects(dirty, maxRects);
-    return rects.reduce((s2, r2) => s2 + area(r2), 0) > W * H2 / 2 ? "full" : rects;
+    if (full) return "full";
+    if (!this.dirty.length) return this.dirty;
+    const rects = mergeRects(this.dirty);
+    return rects.reduce((sum, rect) => sum + area(rect), 0) > w * h / 2 ? "full" : rects;
   }
 }
-const sameRect = (a2, b2) => a2 === null || b2 === null ? a2 === b2 : a2.x === b2.x && a2.y === b2.y && a2.w === b2.w && a2.h === b2.h;
 function pickAt(point, boxes) {
   if (!point) return null;
   let best = null;
@@ -28707,7 +28703,8 @@ class ThoughtBubble {
   /** Show the current activity. Empty text → an animated "…" (model thinking).
    *  `tool` (an agent's `carrying`) prefixes a small glyph when present. */
   show(text, tool) {
-    this.isThinking = !text.trim();
+    text = bubbleText(text);
+    this.isThinking = !text;
     if (this.isThinking) {
       this.dotsElapsed = 0;
       this.dotsPhase = 0;
@@ -29829,6 +29826,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
   const pausedRef = reactExports.useRef(paused);
   reactExports.useEffect(() => {
     pausedRef.current = paused;
+    if (paused) appRef.current?.floorDelta?.(0);
     if (paused) appRef.current?.floorEvents?.clear();
     applyFloorPause([appRef.current?.ticker, Ticker.system], paused);
   }, [paused]);
@@ -29839,6 +29837,8 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
     const mountId = ++mountIdRef.current;
     const app = new Application();
     appRef.current = app;
+    let retry;
+    const dispose = floorDisposer(app, { children: true });
     const SM = pack.scene, R = pack.manifest.spriteRenderer, fw = R.frameWidth, fh = R.frameHeight;
     const S2 = R.scale ?? PACK_CAST_SCALE, gw = fw * S2, gh = fh * S2;
     const sim = pack.ownSim ?? null;
@@ -29857,6 +29857,8 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       }
     };
     const init2 = async () => {
+      const power = await floorPowerPreference();
+      if (mountIdRef.current !== mountId) return;
       await app.init({
         background: pack.manifest.palette.background,
         // See through where the bridge has no pixels: the space under it shows (SpaceBackdrop).
@@ -29865,15 +29867,15 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         // PERF-FLOOR-FILL-188: the canvas keeps the last frame, so a frame redraws only what changed.
         preserveDrawingBuffer: true,
         roundPixels: true,
-        resolution: window.devicePixelRatio || 1,
+        resolution: floorResolution(host.clientWidth || 800, host.clientHeight || 600, 1),
         autoDensity: true,
         width: host.clientWidth || 800,
         height: host.clientHeight || 600,
         // Graphics on GPU: ask for the faster graphics card (the mode this run started with).
-        ...await floorPowerPreference()
+        ...power
       });
       if (mountIdRef.current !== mountId) {
-        safeDestroy(app);
+        dispose();
         return;
       }
       while (host.firstChild) host.removeChild(host.firstChild);
@@ -30024,36 +30026,27 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         });
       };
       const damage = new DamageTracker();
-      let painted = 0, lastPaint = "full";
+      let lastPaint = "full";
       const realRender = app.renderer.render.bind(app.renderer);
+      const visit = (node, changed) => {
+        if (!node.visible) return;
+        if (node === dataLayer?.screen) {
+          for (const item of dataLayer.drawn()) damage.mark(item.c, changed, item.sig, true);
+          return;
+        }
+        if (node === dataLayer?.top) return;
+        if (node === bubbles.container || node === bubbles.screen) {
+          for (const child of node.children) if (child.visible) damage.mark(child, true, null, true);
+          return;
+        }
+        const draw = node instanceof Sprite || node instanceof Graphics;
+        const dirty = damage.mark(node, changed || (!draw && !!node.renderPipeId), null, draw || node.renderPipeId);
+        for (const child of node.children) visit(child, dirty);
+      };
       const paint = () => {
         const r2 = app.renderer.resolution, W = app.canvas.width, H2 = app.canvas.height;
-        painted += 1;
-        const now = /* @__PURE__ */ new Map();
-        const rectOf = (c2) => c2.visible && c2.renderable ? deviceRect(c2.getBounds(), r2, W, H2) : null;
-        const at = new Matrix();
-        const visit = (c2, look) => {
-          if (!c2.visible) return;
-          if (dataLayer && c2 === dataLayer.screen) {
-            for (const k2 of dataLayer.drawn()) now.set(k2.c, { rect: rectOf(k2.c), sig: k2.sig });
-            return;
-          }
-          if (dataLayer && c2 === dataLayer.top) return;
-          if (c2 === bubbles.container || c2 === bubbles.screen) {
-            for (const k2 of c2.children) if (k2.visible) now.set(k2, { rect: rectOf(k2), sig: String(painted) });
-            return;
-          }
-          if (c2 instanceof Sprite) {
-            const t22 = c2.texture, fr = t22.frame, m2 = c2.getGlobalTransform(at);
-            now.set(c2, { rect: rectOf(c2), sig: `${t22.uid}|${c2._didViewChangeTick}|${fr.x},${fr.y},${fr.width},${fr.height}|${m2.a},${m2.b},${m2.c},${m2.d},${m2.tx},${m2.ty}|${look}|${c2.alpha},${c2.tint},${c2.blendMode}|${c2.zIndex}|${c2.renderable}` });
-          } else if (c2 instanceof Graphics) {
-            now.set(c2, { rect: rectOf(c2), sig: `${c2._didContainerChangeTick}|${c2._didViewChangeTick}|${c2.zIndex}|${look}` });
-          } else if (c2.renderPipeId) now.set(c2, { rect: rectOf(c2), sig: String(painted) });
-          for (const k2 of c2.children) visit(k2, `${look}|${c2.alpha},${c2.tint},${c2.blendMode},${c2.renderable}`);
-        };
-        visit(app.stage, "");
         const view = `${W}x${H2}@${r2}|${world.x},${world.y},${world.scale.x},${world.scale.y}|${floorK}`;
-        const todo = cached ? damage.frame(view, now, [], W, H2) : "full";
+        const todo = cached ? damage.frame(view, visit, app.stage, r2, W, H2) : "full";
         lastPaint = todo;
         if (todo === "full") {
           realRender({ container: app.stage });
@@ -30241,6 +30234,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       } : void 0;
       const atHangout = (s2) => crew.walkers().some((q) => !q.moving && !q.seated && q.visit?.hangout && Math.hypot(q.x - s2.at[0], q.y - s2.at[1]) < 40);
       const reducedMotion = floorMotion();
+      const cadence = floorPace(app.ticker, reducedMotion);
       const hangouts = sim?.visits.filter(v => v.hangout && v.weight > 0 && v.spots.length) ?? [];
       const visitAt = sim ? (person, rand, taken) => {
         const asleep = person.status === "sleeping";
@@ -30357,6 +30351,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       }
       let boardDirty = true;
       const events = app.floorEvents = bindFloorEvents({
+        wake: cadence.wake,
         api: window.cth, layer: bubbles.container, Envelope: MessageEnvelope,
         previewTarget: () => {
           for (const person of crew.people.values()) if (person.deskPreview) return person.id;
@@ -30375,7 +30370,6 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           boardDirty = true;
         }
       });
-      app.__free.push(events.destroy);
       const NOTE_COLOR = { todo: 15920604, blocked: 16751498, doing: 9421823, ask: 13481192 };
       let boardSig = "";
       const drawBoard = (now) => {
@@ -30383,7 +30377,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         const onFloor = (id) => sprites.has(id);
         const notes = ledger ? boardNotes(b2.rect, b2.askMe, ledger.cards, ledger.ask, onFloor) : [];
         const desks = ledger ? ledger.cards.filter((c2) => c2.status === "doing" && c2.assignee && sprites.has(c2.assignee)).map((c2) => crew.get(c2.assignee)?.seat).filter((s2) => !!s2) : [];
-        const pulse = b2.askMe && ledger && ledger.ask > 0 ? Math.round((0.35 + 0.3 * Math.sin(now / 250)) * 10) : 0;
+        const pulse = b2.askMe && ledger && ledger.ask > 0 ? Math.round(attentionAlpha(now / 1e3) * 10) : 0;
         const sig = `${notes.map((n2) => `${n2.x},${n2.y},${n2.kind}`).join("|")}#${desks.map((s2) => s2.name).join("|")}#${pulse}`;
         if (!boardDirty && sig === boardSig) return;
         boardDirty = false;
@@ -30510,7 +30504,10 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         const now = performance.now();
         for (const a2 of agents) {
           const since = statusSince.get(a2.id);
-          if (!since || since.status !== a2.status) statusSince.set(a2.id, { status: a2.status, at: now });
+          if (!since || since.status !== a2.status) {
+            cadence.wake();
+            statusSince.set(a2.id, { status: a2.status, at: now });
+          }
           const mode = floorMode(a2);
           if (mode === "sleeping" || mode === "quiet") {
             continue;
@@ -30535,7 +30532,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
             const mode = floorMode(a2);
             person.offDuty = mode === "idle" || mode === "sleeping";
             if (!person.offDuty) person.reaction = null;
-            person.deskActivity = atWork(person.status) ? deskActivity(a2) : "idle";
+            person.deskActivity = smoothDeskActivity(person, atWork(person.status) ? deskActivity(a2) : "idle", clock / 1e3, reducedMotion.matches);
           }
           const thought = thoughts.get(a2.id) ?? null;
           bubbles.setThought(a2.id, thought ? { text: thought.text, tool: thought.tool, status: thought.status } : null);
@@ -30587,7 +30584,6 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
             prev.clouded === bubble && prev.seated === seated) return prev;
         return entry.bounds = { x, y, w, h, clouded: bubble, seated };
       };
-      let lastTickAt = performance.now();
       const updateDepth = stationDepth(
         plan.sorted.map((it, i2) => ({ foot: it.foot, rank: it.rank, sprite: statics[i2] })),
         panelLayer.sorted, byDepth
@@ -30645,8 +30641,10 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         const key = (spot ? ownChairKey(p2, p2.seat.facing, chairFor(p2.seat), spot, OWN_SPOT_STEP) : null) ?? personKey(p2.y, ch, pose);
         return { foot: key.foot, rank: key.rank, anchor: cloudAnchor(drawn, fw, fh, S2) };
       };
+      const delta = app.floorDelta = floorClock();
+      const people = [], anchors = [], holding = new Set(), parked = new Set();
       const onTick = (tk) => {
-        const dt = Math.min(80, tk.deltaMS);
+        const dt = delta(tk.elapsedMS, pausedRef.current, reducedMotion.matches);
         if (!reducedMotion.matches) {
           clock += dt;
           crew.tick(dt);
@@ -30655,13 +30653,13 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         events.update(dt / 1e3);
         social?.update(clock / 1e3, reducedMotion.matches || officeAsleep);
         const now = performance.now();
-        camera.update(Math.max(0, now - lastTickAt) / 1e3);
-        lastTickAt = now;
-        const people = [];
-        const anchors = [];
+        camera.update(dt / 1e3);
+        let active = !!(camera.nudgeDuration || events.active || social?.current);
+        people.length = anchors.length = 0;
         for (const p2 of crew.people.values()) {
           const s2 = sprites.get(p2.id);
           if (s2) {
+            if (p2.moving || p2.step || p2.coffee || p2.reaction || p2.deskPreview || atWork(p2.status)) active = true;
             const { foot, rank, anchor } = place(p2, s2);
             people.push({ foot, rank, sprite: s2.sprite, id: p2.id });
             anchors.push({ id: p2.id, x: anchor.x, y: anchor.y });
@@ -30684,10 +30682,11 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           }
           if (reducedMotion.matches) fxLayer.clear();
           else drawFx();
-          if (sim.board) drawBoard(reducedMotion.matches ? 0 : now);
+          if (sim.board) drawBoard(reducedMotion.matches ? 0 : clock);
         }
         for (const line of board.due(now)) bubbles.unsay(line.id, line.key);
-        const holding = /* @__PURE__ */ new Set(), parked = /* @__PURE__ */ new Set();
+        holding.clear();
+        parked.clear();
         for (const item of coffeeProps(crew)) {
           if (item.kind === "cup") {
             const person = bridge && crew.get(item.id);
@@ -30708,7 +30707,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
             c2.sprite.scale.set(S2);
             const lift = person?.moving && person.toast ? Math.round(person.toast * 4) : 0;
             c2.sprite.position.set(s2.sprite.x + (pose.x + mugDx(pose.left)) * S2,
-              s2.sprite.y + (pose.y - MUG_H - lift - Number(person?.moving && person.foot === 1)) * S2);
+              s2.sprite.y + (pose.y - MUG_H - lift) * S2);
             c2.back = pose.back;
             holding.add(item.id);
           } else {
@@ -30737,12 +30736,13 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         const words = dataLayer ? dataLayer.placed().map((b2) => ({ x: (b2.x - world.x) / zoom, y: (b2.y - world.y) / zoom, w: b2.w / zoom, h: b2.h / zoom })) : void 0;
         bubbles.update(dt, anchors, { scale: zoom, x: world.x, y: world.y, resolution: app.renderer.resolution }, words);
         updateDepth(people, mugs, cups);
+        cadence.update(dt, active);
       };
       app.ticker.add(onTick);
       app.ticker.add(compose);
       app.ticker.maxFPS = reducedMotion.matches ? 12 : FLOOR_MAX_FPS;
       app.__unannounce = announceWhenWhole(app.ticker, () => true, () => {
-        if (mountIdRef.current === mountId) spotsRef.current?.(floorSpots(readSpot, app.ticker));
+        if (mountIdRef.current === mountId) spotsRef.current?.(floorSpots(readSpot, app.ticker, cadence));
       });
       applyFloorPause([app.ticker, Ticker.system], pausedRef.current);
       drawOnceWhilePaused(app.ticker, pausedRef.current);
@@ -30750,6 +30750,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       app.__unsub = useStore.subscribe((s2, prev) => {
         if (s2.agents !== prev.agents) sync();
         if (s2.selectedId !== lastSelected) {
+          cadence.wake();
           lastSelected = s2.selectedId;
           const p2 = s2.selectedId ? crew.get(s2.selectedId) : void 0;
           if (p2 && !reducedMotion.matches) camera.nudgeToward(p2.x, p2.y);
@@ -30760,39 +30761,26 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         officeAsleep = a2;
         sync();
       });
-      const resize = new ResizeObserver((entries) => {
-        for (const e2 of entries) {
-          const { width, height } = e2.contentRect;
-          if (width === 0 || height === 0) continue;
-          app.renderer?.resize(width, height);
-          camera.setViewSize(width, height);
-          if (onPage && !camera.manualOverride) {
-            camera.snapToTarget();
-            camera.update(0);
-          }
-          drawOnceWhilePaused(app.ticker, pausedRef.current);
-        }
-      });
-      resize.observe(host);
-      app.__resize = resize;
-      app.__dpr = watchDevicePixelRatio(window, (dpr) => {
-        if (!app.renderer) return;
-        app.renderer.resolution = dpr;
-        const width = host.clientWidth, height = host.clientHeight;
-        if (width === 0 || height === 0) return;
-        app.renderer.resize(width, height);
+      watchFloorSize(app, host, 1, (width, height) => {
+        cadence.wake(true);
         camera.setViewSize(width, height);
+        if (onPage && !camera.manualOverride) {
+          camera.snapToTarget();
+          camera.update(0);
+        }
         drawOnceWhilePaused(app.ticker, pausedRef.current);
       });
       initRetriesRef.current = 0;
     };
     init2().catch((err) => {
+      dispose();
+      if (appRef.current === app) appRef.current = null;
       if (mountIdRef.current !== mountId) return;
       const plan = planInitFailure(err, initRetriesRef.current);
       if (plan.action === "retry") {
         initRetriesRef.current = plan.attempt;
         console.warn(`[StationFloor] could not get a WebGL context, retrying, attempt ${plan.attempt}/${DEFAULT_MAX_INIT_RETRIES}`);
-        setTimeout(() => {
+        retry = setTimeout(() => {
           if (mountIdRef.current === mountId) setGlGeneration((n2) => n2 + 1);
         }, plan.delayMs);
         return;
@@ -30806,30 +30794,10 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       host.appendChild(floorNote(t2("stationFloor.startFailed", { error: err?.message || String(err) })));
     });
     return () => {
-      spotsRef.current?.(null);
       mountIdRef.current++;
-      const a2 = appRef.current;
-      if (a2) {
-        a2.__glRecovery?.();
-        a2.__resize?.disconnect?.();
-        try {
-          a2.__dpr?.();
-        } catch {
-        }
-        try {
-          a2.__unsub?.();
-        } catch {
-        }
-        try {
-          a2.__unsubAsleep?.();
-        } catch {
-        }
-        try {
-          a2.__disposeHiveBubbles?.();
-        } catch {
-        }
-        teardownFloor(a2, a2.__free ?? []);
-      }
+      clearTimeout(retry);
+      dispose();
+      spotsRef.current?.(null);
       appRef.current = null;
       try {
         Ticker.system.start();
@@ -30851,24 +30819,6 @@ function floorNote(text) {
   note.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;color:#ffd0b5;font-family:monospace;font-size:13px;text-align:center;white-space:pre-wrap;";
   note.textContent = text;
   return note;
-}
-function safeDestroy(app) {
-  const canvas = app?.canvas;
-  try {
-    app.ticker?.stop();
-  } catch {
-  }
-  try {
-    app.destroy(true, { children: true });
-  } catch {
-  }
-  if (canvas) {
-    try {
-      canvas.width = 0;
-      canvas.height = 0;
-    } catch {
-    }
-  }
 }
 export {
   TextureStyle as $,

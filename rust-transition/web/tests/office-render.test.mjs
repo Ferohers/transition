@@ -1,6 +1,14 @@
 import test from 'node:test';
+import { bubbleText } from '../src/office-render.js';
 import assert from 'node:assert/strict';
 import { fitBubbleText, floorPackLoader, installCanvasDamage, nextFrameTime, sharedFrames, stationDepth, updatePanelLights, visibleAvatarFraction } from '../src/office-render.js';
+
+test('bubbles omit emoji sequences and retain multilingual text and punctuation', () => {
+  assert.equal(bubbleText('👩🏽‍💻 İstanbul 🇹🇷 مرحبا #3 1️⃣ ☕️'), 'İstanbul مرحبا #3');
+  assert.equal(bubbleText('Done✅!'), 'Done!');
+  assert.equal(bubbleText('🙌🏾'), '');
+  assert.equal(bubbleText('A · سلام\u200cی\n$5 * 3'), 'A · سلام\u200cی\n$5 * 3');
+});
 
 test('short speech measures a whole line and restores normal wrapping for longer or active text', () => {
   let measured = 0;
@@ -272,4 +280,68 @@ test('Starhike rechecks only moved footprints and restores layered furniture on 
   seats.pop();
   assert.deepEqual(frame(),[false,false,false]);
   assert.equal(calls,9);
+});
+
+test('teardown waits for renderer assignment, isolates failures and releases once', async () => {
+  const { floorDisposer } = await import('../src/office-render.js');
+  const calls = [];
+  const canvas = { width: 800, height: 600 };
+  const options = { children: true };
+  const app = {
+    get canvas() { return this.renderer.canvas; },
+    ticker: { stop() { calls.push('stop'); } },
+    __resize: { disconnect() { throw Error('disconnected'); } },
+    __unannounce() { calls.push('unannounce'); },
+    __free: [() => { throw Error('expired'); }, () => calls.push('free')],
+    destroy(remove, flags) {
+      calls.push([remove, flags]);
+      throw Error('lost context');
+    },
+  };
+  const dispose = floorDisposer(app, options);
+  dispose();
+  assert.deepEqual(calls, []);
+  app.renderer = { canvas };
+  dispose();
+  dispose();
+  assert.deepEqual(calls, ['stop', 'unannounce', 'free', [true, options]]);
+  assert.deepEqual(canvas, { width: 0, height: 0 });
+});
+
+test('floor sizing preserves native scale and limits supersampling on large surfaces', async () => {
+  const { floorResolution } = await import('../src/office-render.js');
+  for (const dpr of [1, 1.25, 1.5, 2, 3]) {
+    assert.equal(floorResolution(600, 400, 1, dpr), dpr);
+    assert.equal(floorResolution(600, 400, 2, dpr), Math.max(2, dpr));
+    assert.equal(floorResolution(1800, 1200, 1, dpr), Math.min(2, dpr));
+  }
+  const high = floorResolution(1164, 737, 2, 3);
+  assert.ok(high >= 2 && high * high * 1164 * 737 <= 4194304);
+});
+
+test('speech placement reuses unchanged geometry and reacts to movement, resizing, hiding and removal', async () => {
+  const { thoughtPlacement } = await import('../src/office-render.js');
+  const update = thoughtPlacement();
+  let calls = 0;
+  const residents = new Map(Array.from({length:24}, (_, i) => [i, { character: {
+    rect: { x: (i%4)*60, y: 40, w: 45, h: 12 },
+    getThoughtLayout() { return this.rect; },
+    setThoughtLift(px) { calls++; this.lift = px; },
+  }}]));
+  update(residents);
+  assert.equal(calls, 24);
+  assert.equal(residents.get(20).character.lift, 70);
+  update(residents);
+  assert.equal(calls, 24);
+  const first = residents.get(0).character;
+  first.rect = { ...first.rect, y: 28, h: 24 };
+  update(residents);
+  assert.equal(residents.get(20).character.lift, 82);
+  first.rect = { ...first.rect, x: 500 };
+  update(residents);
+  assert.equal(residents.get(20).character.lift, 56);
+  residents.get(4).character.rect = null;
+  residents.delete(8);
+  update(residents);
+  assert.equal(residents.get(20).character.lift, 28);
 });

@@ -55,6 +55,65 @@ mod workers;
 mod workspaces;
 
 #[tokio::test]
+async fn preference_saves_keep_roster_available_but_respect_maintenance() {
+    use serde_json::json;
+    use std::task::{Context, Poll, Waker};
+
+    let office = TestOffice::with_home();
+    let mut events = office.state.events_tx.subscribe();
+    let save = |patch: serde_json::Value| office.send("PATCH", "/api/v1/config", patch);
+    let mut cx = Context::from_waker(Waker::noop());
+    for (key, value) in [
+        ("officeTheme", json!("starhike")),
+        ("registeredRepos", json!(["/one"])),
+    ] {
+        let read = office.state.maintenance.read().await;
+        let mut request = std::pin::pin!(save(json!({(key): value})));
+        // A queued writer would make the next roster try_read fail immediately.
+        let saved = request.as_mut().poll(&mut cx);
+        office.get("/api/v1/roster").await;
+        let Poll::Ready(cfg) = saved else {
+            panic!("{key} waited for an unrelated reader");
+        };
+        assert_eq!(cfg[key], value);
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.channel, "config:changed");
+        assert_eq!(event.payload, cfg);
+
+        // Adding any runtime setting still requires exclusive access.
+        let mixed = save(json!({(key): null, "godName": "test"}));
+        assert!(std::pin::pin!(mixed).poll(&mut cx).is_pending());
+        drop(read);
+
+        let write = office.state.maintenance.write().await;
+        let reset = save(json!({(key): null}));
+        assert!(std::pin::pin!(reset).poll(&mut cx).is_pending());
+        drop(write);
+        assert_eq!(office.get("/api/v1/startup").await["config"][key], value);
+    }
+}
+
+#[tokio::test]
+async fn recovery_lock_still_rejects_theme_saves() {
+    let office = TestOffice::with_home();
+    let guard = office.state.maintenance.clone().write_owned().await;
+    *office.state.recovery_lock.lock() = Some(guard);
+    let request = TestOffice::json_request(
+        "PATCH",
+        "/api/v1/config",
+        serde_json::json!({"officeTheme": "starhike"}),
+    );
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        office.request(request, StatusCode::SERVICE_UNAVAILABLE),
+    )
+    .await
+    .expect("recovery must reject a save immediately");
+    let message = result["error"].as_str().unwrap();
+    assert!(message.contains("recovery required"));
+}
+
+#[tokio::test]
 async fn startup_waits_for_workspace_maintenance() {
     use std::task::{Context, Waker};
 
@@ -481,7 +540,7 @@ fn pty_exit_serializes_camel_case_fields() {
         id: "pty-god".to_string(),
         exit_code: 0,
         signal: None,
-        tail: String::new(),
+        tail: Arc::new("last output".into()),
         started_at: 42,
         stream_id: "stream".into(),
         offset: 0,
@@ -489,6 +548,7 @@ fn pty_exit_serializes_camel_case_fields() {
     })
     .unwrap();
     assert_eq!(exit_json["exitCode"], 0);
+    assert_eq!(exit_json["tail"], "last output");
     assert_eq!(exit_json["startedAt"], 42);
     assert!(exit_json.get("exit_code").is_none());
 }

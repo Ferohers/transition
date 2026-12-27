@@ -14,7 +14,10 @@ export function createOfficeSnapshot(read, { maxAge, fallback = maxAge, now = Da
     pending = Promise.resolve().then(async () => {
       let startedAt;
       let next;
+      let attempts = 0;
       do {
+        // Allow one immediate retry, then coalesce changes between reads.
+        if (++attempts > 2) await new Promise(resolve => setTimeout(resolve, 100));
         startedAt = revision;
         next = await read();
       } while (startedAt !== revision);

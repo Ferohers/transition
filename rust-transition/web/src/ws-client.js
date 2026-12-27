@@ -64,10 +64,16 @@ export function createWsClient({
   }
 
   function addListener(channel, fn) {
-    if (typeof fn !== 'function') return () => {};
+    if (closed || typeof fn !== 'function') return () => {};
     if (!listeners.has(channel)) listeners.set(channel, new Set());
     listeners.get(channel).add(fn);
-    return () => listeners.get(channel)?.delete(fn);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const set = listeners.get(channel);
+      if (set?.delete(fn) && !set.size) listeners.delete(channel);
+    };
   }
 
   function emitLocal(channel, payload, details) {
@@ -251,7 +257,7 @@ export function createWsClient({
   }
 
   function onPtyEvent(kind, id, fn, cursor) {
-    if (!id || typeof fn !== 'function') return () => {};
+    if (closed || !id || typeof fn !== 'function') return () => {};
     const remove = addListener(`pty:${kind}:${id}`, fn);
     let subscription = ptySockets.get(id);
     if (!subscription) {
@@ -296,6 +302,7 @@ export function createWsClient({
       sub.socket?.close?.();
     }
     ptySockets.clear();
+    listeners.clear();
   }
 
   function hasListeners(channel) {
@@ -305,6 +312,7 @@ export function createWsClient({
   return {
     addListener,
     hasListeners,
+    listenerChannelCount: () => listeners.size,
     eventsConnected: () => !closed && eventsSocket?.readyState === 1,
     emitLocal,
     connectEventsWs,

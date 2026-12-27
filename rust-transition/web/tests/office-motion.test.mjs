@@ -171,3 +171,167 @@ test('floor hysteresis absorbs brief busy-to-idle blips and throttles desk pose 
   clearThoughtHold(b);
   assert.equal(b.shownBubbleText, undefined);
 });
+
+test('floor time and travel stay consistent across display rates and short stalls', async () => {
+  const { floorClock } = await import('../src/office-motion.js');
+  for (const rate of [10, 15, 24, 30, 60, 120, 0]) {
+    const step = floorClock();
+    const actor = {};
+    let actual = 0, simulated = 0, x = 0, i = 0;
+    while (actual < 30000) {
+      const ms = Math.min(30000 - actual, rate ? 1000 / rate : [12, 35, 130, 40, 60, 18][i++ % 6]);
+      const dt = step(ms);
+      assert.ok(dt >= 0 && dt <= 100);
+      actual += ms;
+      simulated += dt;
+      const distance = Math.min(700 - x, stepSpeed(actor, 40, dt / 1000, 700 - x, 0, true));
+      if (distance > 0) {
+        x += distance;
+        travelPose(actor, 'right', distance, 700 - x, 0, 0, 0, true);
+        if (x === 700) assert.ok(Math.abs(actual - 17700) < 250, String(actual));
+      }
+    }
+    assert.ok(Math.abs(actual - simulated) < actual * .01);
+    assert.equal(x, 700);
+    assert.equal(actor.foot, 0);
+  }
+});
+
+test('floor time drops background gaps and clears pending recovery on pause or reduced motion', async () => {
+  const { floorClock } = await import('../src/office-motion.js');
+  const step = floorClock();
+  for (const gap of [NaN, -1, 400, 5000, 3600000]) {
+    assert.equal(step(180), 100);
+    assert.equal(step(gap), 0);
+    assert.equal(step(16), 16);
+  }
+  for (const paused of [true, false]) {
+    step(130);
+    assert.equal(step(16, paused, true), paused ? 0 : 16);
+    assert.equal(step(16), 16);
+  }
+});
+
+test('quiet floors promote immediately, settle once, and respect motion, headroom and pause', async () => {
+  const { floorPace } = await import('../src/office-motion.js');
+  const ticker = { maxFPS: 30, started: true };
+  const motion = { matches: false };
+  const pace = floorPace(ticker, motion);
+  const idle = () => { for (let i = 0; i < 12; i++) pace.update(100, false); };
+  idle();
+  assert.equal(ticker.maxFPS, 15);
+  pace.wake();
+  assert.equal(ticker.maxFPS, 30);
+  for (let i = 0; i < 30; i++) {
+    pace.update(60, i % 5 === 0);
+    assert.equal(ticker.maxFPS, 30);
+  }
+  idle();
+  pace.painted(6);
+  pace.wake(true);
+  assert.equal(ticker.maxFPS, 60);
+  pace.painted(21);
+  pace.update(20, true);
+  assert.equal(ticker.maxFPS, 30);
+  motion.matches = true;
+  pace.wake(true);
+  assert.equal(ticker.maxFPS, 12);
+  motion.matches = false;
+  ticker.started = false;
+  pace.wake();
+  assert.equal(ticker.maxFPS, 12);
+  assert.equal(ticker.started, false);
+});
+
+test('the same distance plants the same foot at every frame rate, including a yield', () => {
+  for (const frames of [1, 15, 30, 60, 120]) {
+    const p = {};
+    for (const foot of [1, 0, 2, 0]) {
+      for (let i = 0; i < frames; i++) travelPose(p, 'right', 5.5 / frames, 30, 0, 0, 0, false);
+      travelPose(p, 'right', 0, 30, 0, 0, 0, false);
+      assert.equal(p.foot, foot, String(frames));
+    }
+  }
+});
+
+test('diagonal approaches keep the incoming axis through rounding noise and turn once', () => {
+  let dir = 'right';
+  for (const error of [0, -.0001, .0001, 0]) {
+    dir = segmentDirection(dir, 3 + error, -3, 0, 0);
+    assert.equal(dir, 'right');
+  }
+  assert.equal(segmentDirection(dir, 0, -5, 1, 1), 'up');
+  assert.equal(segmentDirection('up', 0, 0, 0, 0), 'up');
+  assert.equal(segmentDirection('right', -3, -3, 0, 0), 'up');
+});
+
+test('reversing the chair step retraces the same contact point without snapping', async () => {
+  const { chairContact } = await import('../src/office-motion.js');
+  for (const t of [0, 55, 110, 165, 220]) {
+    const forward = { sit:true, start:0, t, ms:220 };
+    const start = chairContact(forward);
+    assert.equal(start, t/220);
+    const back = { sit:false, start, t:0, ms:Math.max(1,t) };
+    assert.equal(seatEase(chairContact(back)), seatEase(start));
+    back.t = back.ms / 2;
+    assert.equal(chairContact(back), start/2);
+    const again = { ...forward, start:chairContact(back), t:0 };
+    assert.equal(chairContact(again), start/2);
+    again.t = 300;
+    assert.equal(chairContact(again), 1);
+  }
+});
+
+test('repeated work events cannot postpone the next desk pose or replay it after idle', () => {
+  const desk = {};
+  const activity = (mode, t) => desk.deskActivity = smoothDeskActivity(desk, mode, t);
+  activity('type', 0);
+  for (let t = .1; t < 2; t += .1) activity('type', t);
+  assert.equal(activity('read', 2), 'read');
+  assert.equal(activity('think', 2.1), 'read');
+  assert.equal(activity('read', 2.2), 'read');
+  assert.equal(desk.pendingDeskActivity, undefined);
+  assert.equal(activity('think', 2.3), 'read');
+  assert.equal(activity('idle', 2.4), 'idle');
+  assert.equal(desk.pendingDeskActivity, undefined);
+});
+
+test('the bridge applies only the last pending pose at the dwell boundary', () => {
+  const p = { seated:true, poseSeed:3 };
+  for (const [t, mode] of [[0,'type'], [.2,'read'], [.5,'think']]) {
+    p.deskActivity = smoothDeskActivity(p, mode, t);
+    crewPose(p, t, false, false);
+    assert.equal(p.deskActivity, 'type');
+  }
+  assert.equal(crewPose(p, DESK_DWELL_S, false, false), crewCells.lean);
+  assert.equal(p.deskActivity, 'think');
+  assert.equal(p.panel, undefined);
+  assert.equal(p.pendingDeskActivity, undefined);
+});
+
+test('attention remains legible throughout the pulse and solid with motion paused', async () => {
+  const { attentionAlpha } = await import('../src/office-motion.js');
+  assert.equal(attentionAlpha(0), 1);
+  let last = 1;
+  for (let i = 1; i <= 180; i++) {
+    const alpha = attentionAlpha(i / 30);
+    assert.ok(alpha >= .7 && alpha <= 1);
+    assert.ok(Math.abs(alpha - last) < .02);
+    last = alpha;
+  }
+});
+
+test('an off-duty bridge resident occasionally relaxes without waking the monitor', () => {
+  const p = { seated:true, offDuty:true, poseSeed:97, status:'idle' };
+  let relax = 0;
+  for (let i = 0; i < 1200; i++) {
+    const cell = crewPose(p, i / 5, false, false);
+    assert.equal(p.panel, undefined);
+    if (cell) {
+      assert.equal(cell, crewCells.relax);
+      assert.equal(crewPose(p, i / 5, true, false), 0);
+      relax++;
+    }
+  }
+  assert.ok(relax > 0 && relax < 24);
+});

@@ -27,22 +27,14 @@ export function checkScenarioLeaks(name, cyclesPerWindow, a, b, c, limits = {}) 
   const d2 = diffSnapshot(b, c);
   const perCycle = (val) => val / cyclesPerWindow;
 
-  // 1. Strict zero-leak PixiJS object & singleton invariants in steady-state (B -> C).
-  // Any positive growth in BOTH windows (A->B and B->C) is an unmistakable linear leak.
+  if (!Number.isInteger(cyclesPerWindow) || cyclesPerWindow <= 0) return [name + ': no cycles'];
+  // Missing evidence is never a zero. Live Blink and V8 heaps cannot be empty
+  // on an interactive page. A cold pool, on the other hand, can be empty.
   const strictZeroKeys = [
     'BindGroup', 'GCManagedHash',
     'emptyUnload', 'emptyGpuKeys', 'emptyChange',
     'whiteUnload', 'whiteGpuKeys', 'whiteChange',
   ];
-  for (const key of strictZeroKeys) {
-    if (d1[key] > 0 && d2[key] > 0) {
-      failures.push(`${name}: ${key} leaked linearly (+${d1[key]} in W1, +${d2[key]} in W2; ${perCycle(d2[key]).toFixed(2)}/cycle, total=${c[key]})`);
-    }
-  }
-
-  // 2. PixiJS scene objects, canvases, DOM, and live V8 old_space JS objects.
-  // Use v8OldKiB (actual JS objects, excluding JIT code_space) when available so
-  // one-time JIT compilation does not mask or mimic real object retention.
   const linearLimits = {
     TextureSource: limits.textureSourcePerCycle ?? 0.25,
     Texture: limits.texturePerCycle ?? 0.5,
@@ -55,9 +47,20 @@ export function checkScenarioLeaks(name, cyclesPerWindow, a, b, c, limits = {}) 
     documents: limits.documentsPerCycle ?? 0.1,
     v8OldKiB: limits.v8OldKiBPerCycle ?? 25,
     blinkLvKiB: limits.blinkLvKiBPerCycle ?? 40,
+    abKiB: limits.abKiBPerCycle ?? 64,
   };
-  if (!Number.isFinite(a.v8OldKiB)) {
-    linearLimits.jsKiB = limits.jsKiBPerCycle ?? 35;
+  const positive = ['privKiB', 'jsKiB', 'v8OldKiB', 'blinkLvKiB', 'nodes', 'documents'];
+  for (const [label, sample] of Object.entries({ a, b, c })) {
+    for (const key of new Set([...positive, ...strictZeroKeys, ...Object.keys(linearLimits)])) {
+      if (!Number.isFinite(sample[key]) || sample[key] < 0 || (positive.includes(key) && !sample[key])) {
+        failures.push(`${name}: invalid ${key} at ${label.toUpperCase()}`);
+      }
+    }
+  }
+  for (const key of strictZeroKeys) {
+    if (d2[key] > 0) {
+      failures.push(`${name}: ${key} increased after warm-up (W1=${d1[key]}, W2=+${d2[key]}, total=${c[key]})`);
+    }
   }
 
   for (const [key, maxPerCycle] of Object.entries(linearLimits)) {

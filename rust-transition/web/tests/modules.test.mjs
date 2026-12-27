@@ -972,6 +972,13 @@ test('the sidebar ignores generated agent workspace labels and preserves real pr
   assert.equal(sidebarProjectLabel({ ...agent, project: 'Kuku launch' }, officeHome), 'Kuku launch');
   assert.equal(sidebarProjectLabel({ ...agent, cwd: '/elsewhere/hive/projects/agents/design-chick-mxeza2xx' }, officeHome), agent.project);
   assert.equal(sidebarProjectLabel({ project: 'Kuku launch', cwd: '/office/hive/projects/kuku-launch' }, officeHome), 'Kuku launch');
+  const id = 'graphic-designer-mxvixwpx';
+  const row = { id, project: id, cwd: '/office/hive/projects/' + id };
+  assert.equal(sidebarProjectLabel(row, officeHome), '');
+  assert.equal(sidebarProjectLabel({ ...row, cwd: '/mounted/hive/projects/agents/' + id }, officeHome), '');
+  assert.equal(sidebarProjectLabel({ ...row, cwd: '/clients/' + id }, officeHome), id);
+  assert.equal(sidebarProjectLabel({ ...row, project: 'Illustrations' }, officeHome), 'Illustrations');
+  assert.equal(sidebarProjectLabel({ ...row, id: 'designer' }, officeHome), id);
 });
 
 test('project grouping changes only presentation and preserves same-name residents', () => {
@@ -1012,4 +1019,29 @@ test('same-name residents retain distinct stable labels and answers prefer exact
   assert.equal(creationRows('first', undefined, 'en')[1].v, 'Unrecorded');
   assert.deepEqual(creationRows('next', {source:'hire_request', reason:'parallel', matches:['first']}, 'en').map(r => r.v),
     ['next', 'Orchestrator hire request', 'Parallel work', 'first']);
+});
+
+test('terminal churn releases empty channels without detaching replacement listeners', () => {
+  const client = createWsClient({ WebSocketImpl: null });
+  const callback = () => {};
+  const stale = client.addListener('global', callback);
+  stale();
+  const current = client.addListener('global', callback);
+  stale();
+  assert.equal(client.hasListeners('global'), true);
+  for (let i = 0; i < 10_000; i++) {
+    const id = 'temp-' + i;
+    const first = client.onPtyEvent('data', id, callback);
+    const second = client.onPtyEvent('data', id, () => {});
+    const exit = client.onPtyEvent('exit', id, callback);
+    first();
+    first();
+    assert.ok(client.hasListeners('pty:data:' + id));
+    second();
+    exit();
+  }
+  assert.equal(client.listenerChannelCount(), 1);
+  client.close();
+  assert.equal(client.listenerChannelCount(), 0);
+  current();
 });

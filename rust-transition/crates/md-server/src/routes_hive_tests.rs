@@ -1,6 +1,32 @@
 use super::*;
 use crate::hive_poller::parse_opencode_quota_error_line;
 
+#[test]
+fn human_waits_survive_damage_and_follow_both_owner_and_asker() {
+    use crate::hive_poller_wake::reconcile_human_qa_states;
+    use md_core::domain::AgentFsmState::{Ready, WaitingHuman};
+    let (dir, _, state) = hive_test_state("waiting");
+    let path = state.hive.lock().ensure_hive().unwrap().join("tasks.json");
+    let status = |id| state.supervisor.lock().agent_state(id).unwrap().fsm;
+    state.supervisor.lock().note_waiting_human("editor", "Confirm", md_core::time::now_ms());
+    std::fs::write(&path, "{").unwrap();
+    reconcile_human_qa_states(&state);
+    assert_eq!(status("editor"), WaitingHuman);
+    let ledger = serde_json::json!({"tasks":[{
+        "id":"card", "assignee":"editor", "status":"blocked",
+        "humanQA":[{"q":"Confirm?", "from":"designer"}],
+    }]});
+    std::fs::write(&path, ledger.to_string()).unwrap();
+    reconcile_human_qa_states(&state);
+    assert_eq!(status("editor"), WaitingHuman);
+    assert_eq!(status("designer"), WaitingHuman);
+    std::fs::write(&path, r#"{"tasks":[]}"#).unwrap();
+    reconcile_human_qa_states(&state);
+    assert_eq!(status("editor"), Ready);
+    assert_eq!(status("designer"), Ready);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn live_exit_and_reconnected_roster_share_one_timestamp() {
     let (tmp, home, state) = hive_test_state("exit-time");

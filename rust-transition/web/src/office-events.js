@@ -64,7 +64,7 @@ export function demoFloorTheme() {
 
 // Both floor renderers use their existing ticker, world coordinates and ledger.
 // No worker state, tasks or message history are modified by these effects.
-export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, motion, read, watch, board, onTask = undefined, landed = undefined, previewTarget = undefined }) {
+export function bindFloorEvents({ api, wake = undefined, layer, Envelope, anchor, agent, paused, motion, read, watch, board, onTask = undefined, landed = undefined, previewTarget = undefined }) {
   const active = new Map();
   const muted = () => paused() || motion.matches || document.hidden;
   const canFinish = id => {
@@ -87,6 +87,7 @@ export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, m
     if (active.has(key) || active.size >= 12) return;
     const effect = new Envelope(start, end, act, needsHuman, complete);
     layer.addChild(effect.container);
+    wake?.();
     active.set(key, { to, complete, sample, effect, notified: false, at: performance.now() });
   }
   function clear() {
@@ -113,6 +114,7 @@ export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, m
   document.addEventListener('visibilitychange', clear);
   motion.addEventListener('change', clear);
   return {
+    get active() { return active.size > 0; },
     update(dt) {
       if (!active.size) return;
       if (muted()) return clear();

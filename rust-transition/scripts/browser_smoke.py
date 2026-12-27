@@ -34,7 +34,7 @@ def repeated_speech_web(home):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--floor", choices=("memory", "nameplates", "growth", "leaks"), help="Run just this floor fixture")
+    parser.add_argument("--floor", choices=("memory", "nameplates", "growth", "leaks", "engine", "terminals", "animations"), help="Run just this floor fixture")
     parser.add_argument("--variant", choices=("home", "repeat-speech", "no-timings", "js-sampling"))
     parser.add_argument("--output", type=Path, help="New directory for a 90-minute growth run")
     args = parser.parse_args()

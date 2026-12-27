@@ -189,3 +189,25 @@ test('a bridge preview can be replaced, interrupted or expire without a late rep
     ['waiting','laugh'], ['unavailable','laugh']
   ]);
 });
+
+test('cups leave and return to the hand gently and stay still during the toast', () => {
+  const p = { reaction: { kind: 'toast', at: 1, end: 3 } };
+  assert.equal(toastLift(p, .9), 0);
+  assert.ok(toastLift(p, 1.05) < .05);
+  assert.equal(toastLift(p, 1.25), .5);
+  for (const time of [1.5, 2, 2.4]) assert.equal(toastLift(p, time), 1);
+  assert.ok(toastLift(p, 2.94) < .05);
+  assert.equal(toastLift(p, 3), 0);
+});
+
+test('listeners at different distances turn in sequence even with identical seeds', () => {
+  const { scene, cast:[first, near, far], update } = fixture(['Mess1','Mess2','Mess3']);
+  assert.ok(scene.request('laugh', 1));
+  assert.ok(near.reaction.at < far.reaction.at);
+  assert.equal(socialFrame(near, near.reaction.at), 'lookLeft');
+  assert.equal(socialFrame(far, near.reaction.at), '');
+  update(2.7);
+  assert.equal(socialFrame(first, 3.2), 'lookRight');
+  update(3.3, true);
+  assert.equal(socialFrame(far, 5), '');
+});

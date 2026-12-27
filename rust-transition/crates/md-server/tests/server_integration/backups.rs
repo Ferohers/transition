@@ -507,6 +507,7 @@ async fn reset_all_kills_ptys_and_clears_state() {
     assert_eq!(state.db.lock().list_orders(10).unwrap().len(), 1);
 
     // Spawn directly so no unacknowledged seed can hold the maintenance lock.
+    let mut lifecycle = state.pty.subscribe_exits();
     office.start_god_terminal();
     let generation = state.pty.active_generation("pty-god").unwrap();
     office
@@ -516,7 +517,9 @@ async fn reset_all_kills_ptys_and_clears_state() {
         )
         .await;
     // An expired fixture would also leave an empty list. Require an intentional kill.
-    assert!(state.pty.take_intentional_kill("pty-god", generation));
+    assert!(matches!(lifecycle.try_recv(), Ok(md_pty::manager::PtyEvent::Retired {
+        id, generation: g
+    }) if id == "pty-god" && g == generation));
     assert_eq!(office.get("/api/v1/pty/list").await, json!([]));
     let config = office.get("/api/v1/config").await;
     assert_eq!(config["onboardingComplete"], false);

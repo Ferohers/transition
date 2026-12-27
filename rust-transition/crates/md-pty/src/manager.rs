@@ -7,7 +7,7 @@ use md_core::config::expand_tilde;
 use md_core::time::now_ms;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
@@ -191,9 +191,12 @@ pub struct PtyInfo {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PtyEvent {
+    /// Lifecycle only. Explicit removal wins the race with the natural exit waiter.
+    #[serde(skip)]
+    Retired { id: String, generation: u64 },
     Data {
         id: String,
-        data: String,
+        data: Arc<String>,
         #[serde(rename = "streamId")]
         stream_id: String,
         offset: u64,
@@ -205,7 +208,7 @@ pub enum PtyEvent {
         #[serde(rename = "exitCode")]
         exit_code: u32,
         signal: Option<String>,
-        tail: String,
+        tail: Arc<String>,
         #[serde(rename = "startedAt")]
         started_at: u64,
         #[serde(rename = "streamId")]
@@ -263,7 +266,6 @@ struct Inner {
     sessions: HashMap<String, PtySession>,
     exited: HashMap<String, PtyStreamSnapshot>,
     wanted: HashMap<String, (u16, u16)>,
-    intentional_kills: HashSet<(String, u64)>,
 }
 
 #[derive(Clone)]
@@ -295,17 +297,17 @@ impl PtyManager {
     }
 
     pub fn spawn(&self, opts: SpawnOptions) -> SpawnResult {
+        self.spawn_with(opts, |_| {})
+    }
+
+    fn spawn_with(
+        &self,
+        opts: SpawnOptions,
+        before_register: impl FnOnce(Option<u32>),
+    ) -> SpawnResult {
         let cwd_path = expand_tilde(&opts.cwd);
         if !cwd_path.is_dir() {
-            return SpawnResult {
-                ok: false,
-                cwd: None,
-                cli_missing: None,
-                error: Some(format!("cwd does not exist: {}", cwd_path.display())),
-                seed_prompt: None,
-                resumed: None,
-                resume_not_found: None,
-            };
+            return spawn_error(format!("cwd does not exist: {}", cwd_path.display()));
         }
 
         let resolved_cmd = if opts.shell_script.is_some() {
@@ -327,23 +329,16 @@ impl PtyManager {
             }
         };
 
-        let (cols, rows) = {
+        let ((cols, rows), reset) = {
             let guard = self.inner.lock();
             if guard.sessions.contains_key(&opts.id) {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(format!("pty already exists for id {}", opts.id)),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
+                return spawn_error(format!("pty already exists for id {}", opts.id));
             }
-            guard.wanted.get(&opts.id).copied().unwrap_or((
+            let size = guard.wanted.get(&opts.id).copied().unwrap_or((
                 opts.cols.filter(|&c| c > 0).unwrap_or(100),
                 opts.rows.filter(|&r| r > 0).unwrap_or(30),
-            ))
+            ));
+            (size, guard.retired_through)
         };
 
         let pty_system = native_pty_system();
@@ -354,31 +349,11 @@ impl PtyManager {
             pixel_height: 0,
         }) {
             Ok(p) => p,
-            Err(e) => {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(e.to_string()),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
-            }
+            Err(e) => return spawn_error(e.to_string()),
         };
         let io = match PtyIo::new(pair.master.as_ref()) {
             Ok(io) => Arc::new(io),
-            Err(error) => {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(error.to_string()),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
-            }
+            Err(error) => return spawn_error(error.to_string()),
         };
 
         let mut cmd = if let Some(ref script) = opts.shell_script {
@@ -424,67 +399,40 @@ impl PtyManager {
             cmd.env(k, v);
         }
 
+        // Prepare both handles before launching a process we would need to reap.
+        let reader = match pair.master.try_clone_reader() {
+            Ok(r) => r,
+            Err(e) => return spawn_error(e.to_string()),
+        };
+        let writer = match pair.master.take_writer() {
+            Ok(w) => w,
+            Err(e) => return spawn_error(e.to_string()),
+        };
+
         let mut child = match pair.slave.spawn_command(cmd) {
             Ok(c) => c,
-            Err(e) => {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(e.to_string()),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
-            }
+            Err(e) => return spawn_error(e.to_string()),
         };
         drop(pair.slave);
 
         let pid = child.process_id();
-        let killer = child.clone_killer();
-        let reader = match pair.master.try_clone_reader() {
-            Ok(r) => r,
-            Err(e) => {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(e.to_string()),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
-            }
-        };
-        let writer = match pair.master.take_writer() {
-            Ok(w) => w,
-            Err(e) => {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(e.to_string()),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
-            }
-        };
-
+        let mut killer = child.clone_killer();
+        before_register(pid);
         let now = now_ms();
         let cwd_str = cwd_path.to_string_lossy().into_owned();
         let generation = {
             let mut guard = self.inner.lock();
-            if guard.sessions.contains_key(&opts.id) {
-                return SpawnResult {
-                    ok: false,
-                    cwd: None,
-                    cli_missing: None,
-                    error: Some(format!("pty already exists for id {}", opts.id)),
-                    seed_prompt: None,
-                    resumed: None,
-                    resume_not_found: None,
-                };
+            let cancelled = guard.retired_through != reset;
+            if cancelled || guard.sessions.contains_key(&opts.id) {
+                drop(guard);
+                // No waiter owns this child yet. Never wait under the manager lock.
+                let _ = kill_tree(killer.as_mut(), pid);
+                let _ = child.wait();
+                return spawn_error(if cancelled {
+                    format!("pty startup cancelled by reset for id {}", opts.id)
+                } else {
+                    format!("pty already exists for id {}", opts.id)
+                });
             }
             guard.next_gen += 1;
             let gen_id = guard.next_gen;
@@ -548,7 +496,7 @@ impl PtyManager {
                             sess.screen.feed(&chunk);
                             let _ = tx_reader.send(PtyEvent::Data {
                                 id: id_reader.clone(),
-                                data: chunk,
+                                data: Arc::new(chunk),
                                 stream_id: sess.stream_id.clone(),
                                 offset: sess.offset,
                                 generation,
@@ -585,7 +533,7 @@ impl PtyManager {
                     id: id_waiter.clone(),
                     exit_code,
                     signal,
-                    tail: sess.tail.clone(),
+                    tail: Arc::new(sess.tail),
                     started_at: sess.started_at,
                     stream_id: sess.stream_id.clone(),
                     offset: sess.offset,
@@ -753,36 +701,38 @@ impl PtyManager {
                 .sessions
                 .remove(id)
                 .ok_or_else(|| PtyError::NotFound(id.to_string()))?;
-            guard
-                .intentional_kills
-                .insert((id.to_string(), removed.generation));
+            self.notify_retired(&removed);
             removed
         };
         kill_session_tree(removed)
     }
 
     pub fn kill_all(&self) {
-        let sessions: Vec<_> = {
+        let sessions = {
             let mut guard = self.inner.lock();
+            // Advance even when only in-flight starts exist.
+            guard.next_gen += 1;
             guard.retired_through = guard.next_gen;
             guard.wanted.clear();
             guard.exited.clear();
-            let drained: Vec<_> = guard.sessions.drain().collect();
-            for (id, s) in &drained {
-                guard.intentional_kills.insert((id.clone(), s.generation));
+            let sessions = std::mem::take(&mut guard.sessions);
+            for session in sessions.values() {
+                self.notify_retired(session);
             }
-            drained.into_iter().map(|(_, s)| s).collect()
+            sessions
         };
-        for session in sessions {
+        for session in sessions.into_values() {
             let _ = kill_session_tree(session);
         }
     }
 
-    pub fn take_intentional_kill(&self, id: &str, generation: u64) -> bool {
-        self.inner
-            .lock()
-            .intentional_kills
-            .remove(&(id.to_string(), generation))
+    fn notify_retired(&self, session: &PtySession) {
+        if let Some(tx) = self.exits.lock().as_ref() {
+            let _ = tx.send(PtyEvent::Retired {
+                id: session.id.clone(),
+                generation: session.generation,
+            });
+        }
     }
 
     pub fn forget_pty(&self, id: &str) {
@@ -865,14 +815,27 @@ impl Default for PtyManager {
     }
 }
 
+fn spawn_error(error: String) -> SpawnResult {
+    SpawnResult {
+        ok: false,
+        cwd: None,
+        cli_missing: None,
+        error: Some(error),
+        seed_prompt: None,
+        resumed: None,
+        resume_not_found: None,
+    }
+}
+
 fn kill_session_tree(mut session: PtySession) -> Result<(), PtyError> {
     session.io.close();
-    let res = session
-        .killer
-        .kill()
-        .map_err(|e| PtyError::Pty(e.to_string()));
+    kill_tree(session.killer.as_mut(), session.pid)
+}
+
+fn kill_tree(killer: &mut dyn ChildKiller, _pid: Option<u32>) -> Result<(), PtyError> {
+    let res = killer.kill().map_err(|e| PtyError::Pty(e.to_string()));
     #[cfg(unix)]
-    if let Some(group) = session.pid.and_then(|pid| libc::pid_t::try_from(pid).ok())
+    if let Some(group) = _pid.and_then(|pid| libc::pid_t::try_from(pid).ok())
         && group > 1
     {
         // portable-pty starts each Unix child in its own session. Signal that
@@ -1009,9 +972,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn take_intentional_kill_tracks_killed_generation_only() {
+    async fn explicit_and_natural_exits_are_distinct() {
         let mgr = PtyManager::new();
         let mut rx = mgr.subscribe();
+        let mut lifecycle = mgr.subscribe_exits();
         let res = mgr.spawn(SpawnOptions {
             id: "test-kill".to_string(),
             cwd: std::env::temp_dir().to_string_lossy().into_owned(),
@@ -1029,8 +993,8 @@ mod tests {
         let snap = mgr.stream_snapshot("test-kill", false).expect("active snapshot");
         mgr.kill("test-kill").expect("kill should succeed");
         assert!(mgr.info("test-kill").is_none());
-        assert!(mgr.take_intentional_kill("test-kill", snap.generation));
-        assert!(!mgr.take_intentional_kill("test-kill", snap.generation));
+        assert!(matches!(lifecycle.try_recv(), Ok(PtyEvent::Retired { id, generation })
+            if id == "test-kill" && generation == snap.generation));
         // `kill` removes the session synchronously so no asynchronous Crash/Exit event fires.
         if let Ok(Ok(PtyEvent::Exit { id, .. })) =
             tokio::time::timeout(std::time::Duration::from_millis(250), rx.recv()).await
@@ -1064,7 +1028,8 @@ mod tests {
             }
         }
         let ngen = natural_gen.expect("expected natural Exit event");
-        assert!(!mgr.take_intentional_kill("test-natural", ngen));
+        assert!(matches!(lifecycle.recv().await, Some(PtyEvent::Exit { id, generation, .. })
+            if id == "test-natural" && generation == ngen));
     }
 }
 

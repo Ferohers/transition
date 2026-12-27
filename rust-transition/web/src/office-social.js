@@ -1,3 +1,4 @@
+import { seatEase } from './office-motion.js';
 import { paintSheet } from './office-task-notes.js';
 
 // Reactions borrow the floor clock (seconds). They never move a resident,
@@ -44,7 +45,7 @@ export function toastPair(a, b, at) {
 export function followSpeaker(p, x, now) {
   const dx = (x - xOf(p)) * (p.character?.direction === 'left' ? -1 : 1);
   const seed = p.poseSeed ?? 0;
-  const delay = .18 + (seed % 7) * .12;
+  const delay = .18 + Math.min(.24, Math.abs(dx) / 400) + (seed % 7) * .055;
   const hold = Math.abs(dx) < 4 ? .25 : .85 + ((seed >>> 3) % 5) * .2;
   cue(p, Math.abs(dx)<4 ? 'nod' : dx<0 ? 'lookLeft' : 'lookRight', now + delay, hold);
 }
@@ -63,7 +64,7 @@ export function socialFrame(p, now) {
 export function toastLift(p, now) {
   const r = p.reaction;
   if (r?.kind !== 'toast') return 0;
-  return Math.max(0, Math.min(1, (now-r.at)/.5, (r.end-now)/.6));
+  return seatEase(Math.max(0, Math.min(1, (now-r.at)/.5, (r.end-now)/.6)));
 }
 
 // One neighbour responds, even when a whole row arrives together. Never

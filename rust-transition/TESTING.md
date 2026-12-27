@@ -62,6 +62,33 @@ providers. Run [nameplates](web/tests/floor-nameplates.bench.mjs) with
 `OFFICE_SMOKE_ENGINE=webkit`. This checks mouse, keyboard and touch selection,
 hidden buttons during a walk, reduced motion and renderer cleanup.
 
+Run `python3 scripts/browser_smoke.py --floor animations` and repeat with
+`OFFICE_SMOKE_ENGINE=webkit` for [social scenes](web/tests/floor-animations.bench.mjs).
+The disposable preview checks both floors with eight and 24 residents,
+staggered gestures, replies, and interruption by reduced motion. It also
+checks for unexpected terminal launches and task or queue writes.
+
+Run `python3 scripts/browser_smoke.py --floor engine` for the
+[floor engine checks](web/tests/floor-engine.bench.mjs). These use test-only
+probes on the disposable server. They check clock drift, pause and wake,
+desk notes and board delivery. On Starhike WebGL they compare partial frames
+with full redraws and exercise context loss where supported. Use
+`FLOOR_QUIET=1` for one sleeping character and the 15 FPS idle target,
+or `FLOOR_CANVAS=1` for Chromium software rendering. Compare the four-second
+task time and heap samples only on the same machine under similar load.
+
+Use `FLOOR_DENSITY=1` with the same command for the three preview layouts
+at five display scales, then repeat with `OFFICE_SMOKE_ENGINE=webkit`.
+Chromium also exercises a density change at a fixed viewport size.
+Set `FLOOR_SHOTS` to a separate output directory per engine to save images.
+
+Run `python3 scripts/browser_smoke.py --floor terminals` in Chromium to
+measure xterm heap and backing storage after garbage collection. The
+[terminal fixture](web/tests/floor-terminals.bench.mjs) writes synthetic
+output, switches and detaches views, simulates exit and disposes the pool.
+Allow several GiB for the 16-terminal case. Use the terminal replay fixture
+separately to check the live PTY transport.
+
 Run `python3 scripts/browser_smoke.py --floor memory` to sample
 [Chromium Canvas2D memory](web/tests/floor-memory.bench.mjs) with eight
 sleeping residents. The fixture suppresses automatic God startup and fails
@@ -149,12 +176,20 @@ every main navigation screen (`Inbox` through `Advance`), 24-resident crowd
 and preview scenes on Office and Starhike, `Office ↔ Starhike` theme
 switching, WebSocket disconnect/reconnect & tab sleep/wake churn, and
 heavy un-cleared terminal scrollback through UI agent archiving/disposal.
-Each scenario runs a warm-up followed by two equal cycle windows
-(`A → B → C`) after double `HeapProfiler.collectGarbage` and asserts zero
-per-cycle growth in PixiJS `BindGroup`, `GCManagedHash`, `Text`, `Graphics`,
-singleton `Texture.EMPTY`/`Texture.WHITE` listeners and `_gpuData` keys, DOM
-nodes/listeners, canvases, and V8 `old_space`. Set `OFFICE_LEAK_SOAK_SECONDS`
-(e.g. `300` or `3600`) to append a symmetric sustained mixed-activity soak pass.
+The fixture checks the active canvas backend and waits for the terminal
+socket to open on the requested resident and close on return to Home.
+Each scenario warms up, then samples three times across two equal windows
+(`A → B → C`). Each sample follows two garbage collections. Missing required
+counters fail the run. Any second-window growth in PixiJS `BindGroup`,
+`GCManagedHash` or singleton texture listener and GPU key counts fails.
+Other counters, including live textures, DOM nodes, listeners, canvases,
+V8 old space and buffer backing storage, must exceed their respective
+[per-cycle limits](web/tests/floor-leaks.mjs) in both windows to fail.
+
+For a short-window warning, repeat the same workload on both builds and
+compare longer windows with the same limits. Check the raw deltas as well
+as the pass status. A pass can include small positive growth. Set
+`OFFICE_LEAK_SOAK_SECONDS` to `300` or `3600` to append a mixed-activity soak.
 
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation. It resizes one floor

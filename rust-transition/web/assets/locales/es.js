@@ -1682,26 +1682,26 @@ const office$7 = {
     finished: "¡Listo! {{title}}",
     report: "¡Tarea terminada!",
     thanks: "¡Gracias por tu trabajo!",
-    raise: [["¿Me subes el sueldo?", "¿Y si te subo la silla?"]],
+    raise: [["¡Mi aumento está en el presupuesto!", "¡Rápido, haz una captura!"]],
     meeting: [
-      ["¿Alguien nuevo?", "Es mi abrigo en la silla."],
-      ["¿No bastaba un correo?", "Lo envié. Nadie lo leyó."],
+      ["Cancelé la reunión.", "¿Un episodio o toda la serie?"],
+      ["¿Un minuto de silencio?", "Aquí perdimos una hora."],
       ["¿Reunión de pie?", "Acabamos de sentarnos."],
       ["¿Algún otro tema?", "¿Cancelar la próxima?"],
-      ["¿Qué presupuesto tenemos?", "Devuelve el boli."],
-      ["¿Se ve mi pantalla?", "Sí. Cierra las ofertas de empleo."],
+      ["¿Qué hemos automatizado?", "Las disculpas por el retraso."],
+      ["¿Cuánto tiempo ahorramos?", "¿Tienes una hora?"],
       ["¿De quién es esta hoja?", "Ahora somos suyos."],
       ["¿El plan a cinco años?", "Encontrar el adaptador HDMI."]
     ],
     cafe: [
-      ["¿Tu tercera taza?", "La misma. Tercer café."],
+      ["¿El café es de hoy?", "Recuerda el logo anterior."],
       ["¿Está fuerte?", "Se remueve solo."],
       ["¿Quedan galletas?", "¿Cuentan las migas?"]
     ]
   },
   mugs: {
     empty: "no quedan tazas limpias…",
-    brewing: "preparando café recién hecho ☕",
+    brewing: "preparando café recién hecho",
     washing: "lavando la taza"
   },
   activity: {

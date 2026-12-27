@@ -34,6 +34,7 @@ const cyclesPerWindow = Number(process.env.OFFICE_LEAK_CYCLES || '5');
 const soakSeconds = Number(process.env.OFFICE_LEAK_SOAK_SECONDS || '0');
 const soakCheckpointSeconds = Number(process.env.OFFICE_LEAK_SOAK_CHECKPOINT_SECONDS || '300');
 const soakLogPath = process.env.OFFICE_LEAK_SOAK_LOG || '';
+assert.ok(requestedRenderers.length, 'Choose a renderer');
 assert.ok(Number.isInteger(cyclesPerWindow) && cyclesPerWindow >= 3);
 
 function launchArgsFor(renderer) {
@@ -123,7 +124,10 @@ async function runRendererSuite(rendererName) {
         get() { return fakeHidden || (origHidden?.get?.call(this) ?? false); },
       });
       window.__wsProbe = {
-        openCount: () => active.size,
+        openCount: () => [...active].filter(ws => ws.readyState === OrigWS.OPEN).length,
+        terminalOpen: id => [...active].some(ws =>
+          new URL(ws.url).pathname === '/ws/pty/' + id && ws.readyState === OrigWS.OPEN),
+        terminalsClosed: () => ![...active].some(ws => new URL(ws.url).pathname.startsWith('/ws/pty/')),
         dropAll: () => {
           const list = [...active];
           for (const ws of list) { try { ws.close(4000, 'leak-test-drop'); } catch {} }
@@ -161,13 +165,13 @@ async function runRendererSuite(rendererName) {
     await page.goto(base.href, { waitUntil: 'domcontentloaded' });
     await waitHomeReady(page);
 
-    const activeRenderer = await page.evaluate(() => {
-      const names = performance.getEntriesByType('resource').map(r => r.name);
-      return names.some(n => n.includes('/assets/WebGLRenderer-')) ? 'webgl'
-        : names.some(n => n.includes('/assets/CanvasRenderer-')) ? 'canvas2d' : 'unknown';
+    const activeRenderer = await page.locator('[data-floor-edge] canvas').first().evaluate(canvas => {
+      if (canvas.getContext('webgl2') || canvas.getContext('webgl')) return 'webgl';
+      if (canvas.getContext('2d')) return 'canvas2d';
+      return 'unknown';
     });
-    console.log(`\n==================== LEAK SUITE: ${rendererName} (active=${activeRenderer}, cycles=${cyclesPerWindow}/win) ====================`);
-    if (rendererName === 'canvas2d') assert.equal(activeRenderer, 'canvas2d');
+    console.log(`Leak suite: ${rendererName} (active=${activeRenderer}, cycles=${cyclesPerWindow}/win)`);
+    assert.equal(activeRenderer, rendererName);
 
     const cdp = await page.context().newCDPSession(page);
     const trace = await browser.newBrowserCDPSession();
@@ -178,19 +182,36 @@ async function runRendererSuite(rendererName) {
       await btn.click();
       if (screen === 'home') {
         await waitHomeReady(page);
+        await page.waitForFunction(() => window.__wsProbe.terminalsClosed(), undefined, { timeout: 5000 });
       } else {
         await page.waitForTimeout(150);
       }
     }
 
-    async function openAgent(id) {
+    async function openAgent(id, terminal) {
       const tag = page.locator(`[data-home-tag="${id}"]`);
       await tag.locator('.hit').focus();
       const openBtn = tag.locator('[data-home-tag-open]');
       await openBtn.waitFor({ timeout: 5000 });
-      await openBtn.click();
+      // Streaming residents can move between pointer down and up. Scenario 3
+      // exercises the pointer. Use keyboard activation during live output.
+      if (terminal) await openBtn.press('Enter');
+      else await openBtn.click();
       await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 5000 });
+      if (terminal) {
+        await page.waitForFunction(id => window.__wsProbe.terminalOpen(id), terminal, { timeout: 5000 });
+      }
       await page.waitForTimeout(120);
+    }
+
+    async function visitAskMe() {
+      await openAgent('agent-1');
+      await page.locator('[data-ask-me-bell]').click({ timeout: 5000 });
+      await page.locator('[data-ask-me-all]').click({ timeout: 5000 });
+      const modal = page.locator('[data-ask-me-modal]');
+      await modal.waitFor({ timeout: 5000 });
+      await modal.locator('button:not([data-ask-me-dismiss-all])').click({ timeout: 5000 });
+      await modal.waitFor({ state: 'hidden', timeout: 5000 });
     }
 
     async function spawnLivePty(agentId) {
@@ -200,8 +221,9 @@ async function runRendererSuite(rendererName) {
         id, cwd: workspace, command: '/bin/sh', args: ['-c', 'stty -echo raw 2>/dev/null; exec /bin/cat'], cols: 100, rows: 30,
         hive: { id: agentId, name: agentId },
       });
-      if (res?.ok) spawnedPtys.add(id);
-      return res?.ok ? id : null;
+      assert.ok(res?.ok, 'spawn ' + id);
+      spawnedPtys.add(id);
+      return id;
     }
 
     async function writeTerminalBurst(ptyId, seq, lines = 30) {
@@ -232,7 +254,7 @@ async function runRendererSuite(rendererName) {
       const pixi = {};
       if (pxMod.objectId) {
         const { result: props } = await cdp.send('Runtime.getProperties', { objectId: pxMod.objectId, ownProperties: true });
-        const wantedRe = /^class _?(BindGroup|GCManagedHash|TextureSource|Graphics|Text|Sprite)2?\b/;
+        const wantedRe = /^class _?(BindGroup|GCManagedHash|TextureSource|Texture|Graphics|Text|Sprite)2?\b/;
         for (const p of props) {
           if (!p.value?.objectId || p.value.type !== 'function') continue;
           const desc = p.value.description || '';
@@ -286,7 +308,7 @@ async function runRendererSuite(rendererName) {
       const renderer = events.find(e => e.pid === pid && e.args.dumps?.allocators?.['blink_gc/main/heap']);
       const totals = events.find(e => e.pid === pid && e.args.dumps?.process_totals)?.args.dumps.process_totals;
       const allocs = renderer.args.dumps.allocators;
-      const kib = hex => hex == null ? 0 : Math.round(parseInt(hex, 16) / 1024);
+      const kib = hex => hex == null ? null : Math.round(parseInt(hex, 16) / 1024);
       const sz = (p, k = 'size') => kib(allocs[p]?.attrs?.[k]?.value);
 
       let canvases = 0, ctx2d = 0, plainText = 0;
@@ -304,6 +326,7 @@ async function runRendererSuite(rendererName) {
         else if (t === 'blink::PlainTextNode') plainText += c;
       }
 
+      assert.ok(Object.keys(blinkTypes).length, 'missing Blink object counters');
       return {
         privKiB: kib(totals?.private_footprint_bytes),
         jsKiB: Math.round(heap.usedSize / 1024),
@@ -394,12 +417,10 @@ async function runRendererSuite(rendererName) {
     }
     await runScenario('2. Add Agent dialog & Home chat drawer', 2, cyclesPerWindow, async () => {
       const chatToggle = page.locator('[data-home-chat-toggle]');
-      if (await chatToggle.count() && await chatToggle.first().isVisible()) {
-        await chatToggle.first().click();
-        await page.waitForTimeout(50);
-        await chatToggle.first().click();
-        await page.waitForTimeout(50);
-      }
+      await chatToggle.first().click();
+      await page.waitForTimeout(50);
+      await chatToggle.first().click();
+      await page.waitForTimeout(50);
       const addBtn = page.locator('[data-add-agent]').first();
       if (!(await addBtn.isVisible())) {
         await goScreen('agents');
@@ -429,66 +450,53 @@ async function runRendererSuite(rendererName) {
     // 4. Live PTY terminal output + scrollback streaming & agent tab switching
     const pty1 = await spawnLivePty('agent-1');
     const pty2 = await spawnLivePty('agent-2');
-    if (pty1 && pty2) {
-      const liveRoster = seedAgents.map(a =>
-        (a.id === 'agent-1' || a.id === 'agent-2')
-          ? { ...a, sleeping: false, status: 'working', action: 'Streaming terminal output' }
-          : a
-      );
-      await api('PUT', 'roster', { agents: liveRoster, selectedId: 'agent-1', archived: [], restorable: [] });
-      await page.waitForTimeout(150);
-      let termSeq = 0;
-      await runScenario('4. Live PTY terminal stream & switching', 4, cyclesPerWindow, async () => {
-        termSeq++;
-        await openAgent('agent-1');
-        await writeTerminalBurst(pty1, termSeq, 35);
-        await page.waitForTimeout(100);
-        // Full terminal reset (RIS: ESC c) clears xterm's scrollback BufferLines so
-        // retained history lines do not mask real terminal-switching leaks.
-        await api('POST', 'pty/write', { id: pty1, data: '\x1bc' });
-        await page.waitForTimeout(80);
-        await goScreen('home');
-        await openAgent('agent-2');
-        await writeTerminalBurst(pty2, termSeq, 35);
-        await page.waitForTimeout(100);
-        await api('POST', 'pty/write', { id: pty2, data: '\x1bc' });
-        await page.waitForTimeout(80);
-        await goScreen('home');
-      });
-      await killSpawnedPtys();
-      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-      await page.waitForTimeout(150);
-    }
+    const liveRoster = seedAgents.map(a =>
+      (a.id === 'agent-1' || a.id === 'agent-2')
+        ? { ...a, sleeping: false, status: 'working', action: 'Streaming terminal output' }
+        : a
+    );
+    await api('PUT', 'roster', { agents: liveRoster, selectedId: 'agent-1', archived: [], restorable: [] });
+    await page.waitForTimeout(150);
+    let termSeq = 0;
+    await runScenario('4. Live PTY terminal stream & switching', 4, cyclesPerWindow, async () => {
+      termSeq++;
+      await openAgent('agent-1', pty1);
+      await writeTerminalBurst(pty1, termSeq, 35);
+      await page.waitForTimeout(100);
+      // Full terminal reset (RIS: ESC c) clears xterm's scrollback BufferLines so
+      // retained history lines do not mask real terminal-switching leaks.
+      await api('POST', 'pty/write', { id: pty1, data: '\x1bc' });
+      await page.waitForTimeout(80);
+      await goScreen('home');
+      await openAgent('agent-2', pty2);
+      await writeTerminalBurst(pty2, termSeq, 35);
+      await page.waitForTimeout(100);
+      await api('POST', 'pty/write', { id: pty2, data: '\x1bc' });
+      await page.waitForTimeout(80);
+      await goScreen('home');
+    });
+    await killSpawnedPtys();
+    await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+    await page.waitForTimeout(150);
 
     // 5. Tasks board + New task dialog + Ask-Me bell modal + Inbox threads
     await runScenario('5. Tasks, New task, Ask-Me modal & Inbox', 2, cyclesPerWindow, async () => {
-      const bell = page.locator('[data-ask-me-bell]');
-      if (await bell.count() && await bell.first().isVisible()) {
-        await bell.first().click();
-        const modal = page.locator('[data-ask-me-modal]');
-        await modal.waitFor({ timeout: 5000 }).catch(() => {});
-        await page.waitForTimeout(80);
-        await page.keyboard.press('Escape');
-        await modal.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-        await page.waitForTimeout(60);
-      }
+      await visitAskMe();
       await goScreen('inbox');
-      const rows = page.locator('[data-inbox-list] button, [data-ask-me-row] button');
-      const rowCount = Math.min(2, await rows.count());
-      for (let r = 0; r < rowCount; r++) {
-        await rows.nth(r).click().catch(() => {});
+      const rows = page.locator('[data-inbox-list] button:not([data-section-fold])');
+      await rows.nth(1).waitFor({ timeout: 5000 });
+      for (let r = 0; r < 2; r++) {
+        await rows.nth(r).click();
         await page.waitForTimeout(60);
       }
       await goScreen('tasks');
       const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
-      if (await newTaskBtn.count()) {
-        await newTaskBtn.first().click();
-        const dlg = page.locator('[data-new-task-dialog], [role="dialog"]').first();
-        await dlg.waitFor({ timeout: 5000 }).catch(() => {});
-        await page.keyboard.press('Escape');
-        await dlg.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-        await page.waitForTimeout(60);
-      }
+      await newTaskBtn.first().click();
+      const dlg = page.locator('[data-new-task-dialog]').first();
+      await dlg.waitFor({ timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await dlg.waitFor({ state: 'hidden', timeout: 5000 });
+      await page.waitForTimeout(60);
       await goScreen('home');
     });
 
@@ -498,6 +506,7 @@ async function runRendererSuite(rendererName) {
       await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
       const navBtns = page.locator('[data-settings-flat-edge] nav button, nav[aria-label="Settings" i] button');
       const count = await navBtns.count();
+      assert.ok(count, 'expected settings sections');
       for (let j = 0; j < count; j++) {
         await navBtns.nth(j).click();
         await page.waitForTimeout(60);
@@ -520,7 +529,7 @@ async function runRendererSuite(rendererName) {
     await page.waitForTimeout(150);
     await page.goto(new URL('?floorDemo=1', base).href, { waitUntil: 'domcontentloaded' });
     if (await page.locator('[data-screen="home"]').count()) {
-      await page.locator('[data-screen="home"]').first().click().catch(() => {});
+      await page.locator('[data-screen="home"]').first().click();
     }
     await waitHomeReady(page);
     await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
@@ -530,12 +539,10 @@ async function runRendererSuite(rendererName) {
       await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
       await page.waitForTimeout(650);
       const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
-      if (await scenes.count()) {
-        await scenes.selectOption({ label: 'Handoff' }).catch(() => {});
-        await page.waitForTimeout(300);
-        await scenes.selectOption({ label: 'Completion' }).catch(() => {});
-        await page.waitForTimeout(450);
-      }
+      await scenes.selectOption({ label: 'Handoff' });
+      await page.waitForTimeout(300);
+      await scenes.selectOption({ label: 'Completion' });
+      await page.waitForTimeout(450);
       await crowdBtn.click();
       await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
       await page.waitForTimeout(350);
@@ -569,12 +576,10 @@ async function runRendererSuite(rendererName) {
       await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
       await page.waitForTimeout(650);
       const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
-      if (await scenes.count()) {
-        await scenes.selectOption({ label: 'Handoff' }).catch(() => {});
-        await page.waitForTimeout(300);
-        await scenes.selectOption({ label: 'Completion' }).catch(() => {});
-        await page.waitForTimeout(450);
-      }
+      await scenes.selectOption({ label: 'Handoff' });
+      await page.waitForTimeout(300);
+      await scenes.selectOption({ label: 'Completion' });
+      await page.waitForTimeout(450);
       await crowdBtn.click();
       await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
       await page.waitForTimeout(350);
@@ -585,28 +590,26 @@ async function runRendererSuite(rendererName) {
 
     // 11. WebSocket disconnect/reconnect & tab sleep/wake churn (exercises ws-client.js + triggerStateResync)
     const wsPty = await spawnLivePty('agent-1');
-    if (wsPty) {
-      await runScenario('11. WebSocket reconnect & tab wake', 2, cyclesPerWindow, async (idx) => {
-        await openAgent('agent-1');
-        await api('POST', 'pty/write', { id: wsPty, data: `\x1b[36m[ws ${idx}]\x1b[0m before drop\r\n` });
-        await page.waitForTimeout(60);
-        await page.evaluate(() => window.__wsProbe.dropAll());
-        await page.waitForTimeout(60);
-        await page.evaluate(() => window.__wsProbe.setHidden(true));
-        await page.waitForTimeout(30);
-        await page.evaluate(() => window.__wsProbe.setHidden(false));
-        await page.waitForFunction(() => window.__wsProbe.openCount() >= 2, undefined, { timeout: 10000 });
-        await api('POST', 'pty/write', { id: wsPty, data: `\x1b[32m[ws ${idx}]\x1b[0m after reconnect\r\n\x1bc` });
-        await page.waitForTimeout(80);
-        await goScreen('home');
-        await page.evaluate(() => window.__wsProbe.dropAll());
-        await page.waitForTimeout(50);
-        await page.evaluate(() => window.__wsProbe.setHidden(false));
-        await page.waitForFunction(() => window.__wsProbe.openCount() >= 1, undefined, { timeout: 10000 });
-        await page.waitForTimeout(100);
-      });
-      await killSpawnedPtys();
-    }
+    await runScenario('11. WebSocket reconnect & tab wake', 2, cyclesPerWindow, async (idx) => {
+      await openAgent('agent-1', wsPty);
+      await api('POST', 'pty/write', { id: wsPty, data: `\x1b[36m[ws ${idx}]\x1b[0m before drop\r\n` });
+      await page.waitForTimeout(60);
+      await page.evaluate(() => window.__wsProbe.dropAll());
+      await page.waitForTimeout(60);
+      await page.evaluate(() => window.__wsProbe.setHidden(true));
+      await page.waitForTimeout(30);
+      await page.evaluate(() => window.__wsProbe.setHidden(false));
+      await page.waitForFunction(() => window.__wsProbe.openCount() >= 2, undefined, { timeout: 10000 });
+      await api('POST', 'pty/write', { id: wsPty, data: `\x1b[32m[ws ${idx}]\x1b[0m after reconnect\r\n\x1bc` });
+      await page.waitForTimeout(80);
+      await goScreen('home');
+      await page.evaluate(() => window.__wsProbe.dropAll());
+      await page.waitForTimeout(50);
+      await page.evaluate(() => window.__wsProbe.setHidden(false));
+      await page.waitForFunction(() => window.__wsProbe.openCount() >= 1, undefined, { timeout: 10000 });
+      await page.waitForTimeout(100);
+    });
+    await killSpawnedPtys();
 
     // 12. Agent heavy scrollback (no clear) -> UI Archive disposal (exercises disposeTerminal & CoreBrowserService)
     const seedIds = new Set(seedAgents.map(a => a.id));
@@ -700,9 +703,9 @@ async function runRendererSuite(rendererName) {
         await api('PUT', 'roster', { agents: updated, selectedId: 'god', archived: [], restorable: [] });
         await page.waitForTimeout(160);
 
-        if (iter % 17 === 0 && soakPty) {
+        if (iter % 17 === 0) {
           // Periodic WebSocket drop/reconnect + tab sleep/wake resync
-          await openAgent('agent-1');
+          await openAgent('agent-1', soakPty);
           await page.evaluate(() => window.__wsProbe.dropAll());
           await page.waitForTimeout(50);
           await page.evaluate(() => window.__wsProbe.setHidden(true));
@@ -728,14 +731,14 @@ async function runRendererSuite(rendererName) {
           if (await addBtn.count() && await addBtn.isVisible()) {
             await addBtn.click();
             const picker = page.locator('[data-agent-file-source]');
-            await picker.waitFor({ timeout: 5000 }).catch(() => {});
+            await picker.waitFor({ timeout: 5000 });
             if (await picker.isVisible()) {
               await picker.getByRole('button', { name: /template/i }).click();
               await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
               const card = page.locator('[data-agent-file-card="add"]');
-              await card.waitFor({ timeout: 5000 }).catch(() => {});
-              await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
-              await card.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+              await card.waitFor({ timeout: 5000 });
+              await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click();
+              await card.waitFor({ state: 'hidden', timeout: 5000 });
             }
           }
         } else if (iter % 11 === 0) {
@@ -745,25 +748,21 @@ async function runRendererSuite(rendererName) {
             await crowdBtn.click();
             await page.waitForTimeout(450);
             const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
-            if (await scenes.count()) {
-              await scenes.selectOption({ label: iter % 22 === 0 ? 'Completion' : 'Handoff' }).catch(() => {});
-              await page.waitForTimeout(200);
-            }
+            await scenes.selectOption({ label: iter % 22 === 0 ? 'Completion' : 'Handoff' });
+            await page.waitForTimeout(200);
             await crowdBtn.click();
             await page.waitForTimeout(250);
           }
         } else if (iter % 9 === 0) {
           // Home chat drawer hide/show toggle
           const chatToggle = page.locator('[data-home-chat-toggle]');
-          if (await chatToggle.count() && await chatToggle.first().isVisible()) {
-            await chatToggle.first().click();
-            await page.waitForTimeout(40);
-            await chatToggle.first().click();
-            await page.waitForTimeout(40);
-          }
-        } else if (iter % 7 === 0 && soakPty) {
+          await chatToggle.first().click();
+          await page.waitForTimeout(40);
+          await chatToggle.first().click();
+          await page.waitForTimeout(40);
+        } else if (iter % 7 === 0) {
           // Live terminal output + view switch
-          await openAgent('agent-1');
+          await openAgent('agent-1', soakPty);
           await writeTerminalBurst(soakPty, iter, 25);
           await page.waitForTimeout(80);
           await api('POST', 'pty/write', { id: soakPty, data: '\x1bc' });
@@ -775,6 +774,7 @@ async function runRendererSuite(rendererName) {
           await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
           const navBtns = page.locator('[data-settings-flat-edge] nav button, nav[aria-label="Settings" i] button');
           const total = await navBtns.count();
+          assert.ok(total, 'expected settings sections');
           const n = Math.min(3, total);
           for (let j = 0; j < n; j++) {
             await navBtns.nth((iter + j) % total).click();
@@ -783,13 +783,7 @@ async function runRendererSuite(rendererName) {
           await goScreen('home');
         } else if (iter % 5 === 0) {
           // Ask-Me bell modal + full screen rotation (Inbox..Advance)
-          const bell = page.locator('[data-ask-me-bell]');
-          if (await bell.count() && await bell.first().isVisible()) {
-            await bell.first().click();
-            await page.locator('[data-ask-me-modal]').waitFor({ timeout: 5000 }).catch(() => {});
-            await page.keyboard.press('Escape');
-            await page.waitForTimeout(50);
-          }
+          await visitAskMe();
           const screen = tourScreens[Math.floor(iter / 5) % tourScreens.length];
           await goScreen(screen);
           if (screen === 'memory' || screen === 'advance') await page.waitForTimeout(80);
@@ -798,13 +792,11 @@ async function runRendererSuite(rendererName) {
           // Tasks + New Task dialog
           await goScreen('tasks');
           const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
-          if (await newTaskBtn.count()) {
-            await newTaskBtn.first().click();
-            const dlg = page.locator('[data-new-task-dialog], [role="dialog"]').first();
-            await dlg.waitFor({ timeout: 5000 }).catch(() => {});
-            await page.keyboard.press('Escape');
-            await dlg.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-          }
+          await newTaskBtn.first().click();
+          const dlg = page.locator('[data-new-task-dialog]').first();
+          await dlg.waitFor({ timeout: 5000 });
+          await page.keyboard.press('Escape');
+          await dlg.waitFor({ state: 'hidden', timeout: 5000 });
           await goScreen('home');
         }
       };

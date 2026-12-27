@@ -49,3 +49,21 @@ test('diffSnapshot computes deltas for present numeric fields', () => {
   const d = diffSnapshot(snap({ BindGroup: 6 }), snap({ BindGroup: 16 }));
   assert.equal(d.BindGroup, 10);
 });
+
+test('incomplete or empty memory evidence cannot pass a scenario', () => {
+  for (const [key, value] of [['Texture', undefined], ['whiteUnload', NaN], ['abKiB', null],
+    ['v8OldKiB', 0], ['privKiB', 0], ['nodes', undefined]]) {
+    const errors = checkScenarioLeaks('probe', 5, snap(), snap({ [key]: value }), snap());
+    assert.ok(errors.some(e => e.includes(key)), key);
+  }
+  assert.ok(checkScenarioLeaks('empty', 0, snap(), snap(), snap()).length);
+});
+
+test('late singleton growth and sustained backing storage growth require investigation', () => {
+  const errors = checkScenarioLeaks('delayed', 5, snap(),
+    snap({ abKiB: 12000 }), snap({ abKiB: 16000, BindGroup: 46 }));
+  assert.ok(errors.some(e => e.includes('BindGroup')));
+  assert.ok(errors.some(e => e.includes('abKiB')));
+  assert.deepEqual(checkScenarioLeaks('warmup', 5, snap(),
+    snap({ abKiB: 12000, BindGroup: 10 }), snap({ abKiB: 12000, BindGroup: 10 })), []);
+});

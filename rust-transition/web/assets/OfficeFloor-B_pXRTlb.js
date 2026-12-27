@@ -1,6 +1,6 @@
 import { socialFloor, reportAnimation, toastPair, followSpeaker, laughDelay } from "../src/office-social.js";
-import { deskSignal, travelPose, seatEase, stepSpeed, segmentDirection, WALK_STRIDE_PX, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from "../src/office-motion.js";
-import { fitBubbleText, sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
+import { floorPace, floorClock, deskSignal, attentionAlpha, travelPose, seatEase, stepSpeed, segmentDirection, advanceFeet, BUSY_IDLE_HOLD_S, settleDeskActivity, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from "../src/office-motion.js";
+import { thoughtPlacement, bubbleText, floorResolution, watchFloorSize, floorDisposer, fitBubbleText, sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
 import { deskReviews, drawReview } from "../src/office-review.js";
 import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
 import { taskNoteTrips, paintTaskNote, paintSheet } from "../src/office-task-notes.js";
@@ -1139,7 +1139,7 @@ class ThoughtBubble {
   /** Show the current activity. Empty text → an animated "…" (model thinking).
    *  `tool` (an agent's `carrying`) prefixes a small glyph when present. */
   show(text, tool, speech = false) {
-    const key = `${speech ? 1 : 0}|${tool ?? ""}|${text ?? ""}`;
+    const key = `${speech}|${tool ?? ""}|${text ?? ""}`;
     if (this.state !== "hidden" && this.lastKey === key) {
       this.reveal();
       return;
@@ -1147,7 +1147,8 @@ class ThoughtBubble {
     this.lastKey = key;
     this.speech = speech;
     this.container.scale.set(this.compensation());
-    this.isThinking = !text.trim();
+    text = bubbleText(text);
+    this.isThinking = !text;
     if (this.isThinking) {
       this.dotsElapsed = 0;
       this.dotsPhase = 0;
@@ -1195,23 +1196,26 @@ class ThoughtBubble {
     this.boundsX = x;
     this.boundsY = y;
   }
-  setPosition(px, py) {
-    const comp = this.compensation();
-    const w = this.bgW * RENDER_SCALE * comp;
-    const h = this.bgH * RENDER_SCALE * comp;
-    let x = px - w / 2;
-    let y = (this.speech === "below" ? py + 2 : py + OFFSET_Y - h) - this.extraLift;
-    if (this.boundsW > 0) {
-      const x0 = this.boundsX + 1, y0 = this.boundsY + 1;
-      x = Math.min(Math.max(x, x0), Math.max(x0, this.boundsX + this.boundsW - w - 1));
-      y = Math.min(Math.max(y, y0), Math.max(y0, this.boundsY + this.boundsH - h - 1));
-    }
+  setPosition(px, py, rear) {
+    const rect = this.getLayout(px, py, rear);
+    if (!rect) return;
+    const { x, y, w, beside } = rect;
     this.container.x = Math.round(x);
-    this.container.y = Math.round(y);
+    this.container.y = Math.round(Math.max(this.boundsY + 1, y - this.extraLift));
+    const scale = w / this.bgW;
     if (this.speech) {
-      // A clamped label at the map edge still points to its own speaker.
-      const tip = Math.max(8, Math.min(this.bgW - 8, (px - x) / (RENDER_SCALE * comp)));
+      const tip = Math.max(8, Math.min(this.bgW - 8, (px - x - (rear ? 13 : 0)) / scale));
       this.tail.x = Math.round(tip - this.bgW / 2);
+    } else {
+      // The monitor is directly above the head. Wrap the dots around its
+      // left bezel, keeping their distance to the speaker fixed under zoom.
+      const tall = !!rear && !beside;
+      if (this.tall !== tall) {
+        this.tall = tall;
+        this.drawDots();
+      }
+      this.tail.position.set((px - x - (beside ? 14 : rear ? 13 : 4)) / scale, this.bgH);
+      this.tail.scale.set(RENDER_SCALE / scale);
     }
   }
   /** Extra upward shift (px), set by the scene's bubble-overlap pass. */
@@ -1220,19 +1224,23 @@ class ThoughtBubble {
   }
   /** The bubble's base screen rect (ignoring any lift) for a given anchor, or
    *  null when hidden. Used by the scene to detect and resolve overlaps. */
-  getLayout(px, py) {
+  getLayout(px, py, rear) {
     if (this.state === "hidden") return null;
     const comp = this.compensation();
     const w = this.bgW * RENDER_SCALE * comp;
     const h = this.bgH * RENDER_SCALE * comp;
-    let x = px - w / 2;
-    let y = this.speech === "below" ? py + 2 : py + OFFSET_Y - h;
+    // A 64px desk pitch leaves 42px between the two screen margins.
+    const beside = (this.speech === "beside" || rear && !this.speech && w <= 42) && px - w - 11 > this.boundsX;
+    let x = beside ? px - w - 11 : px - w / 2 - (rear ? 11 : 0);
+    let y = this.speech === "below" ? py + 2 : py + (beside ? -30 : rear ? -48 : OFFSET_Y) - h;
     if (this.boundsW > 0) {
       const x0 = this.boundsX + 1, y0 = this.boundsY + 1;
       x = Math.min(Math.max(x, x0), Math.max(x0, this.boundsX + this.boundsW - w - 1));
       y = Math.min(Math.max(y, y0), Math.max(y0, this.boundsY + this.boundsH - h - 1));
     }
-    return { x, y, w, h };
+    const r = this.layout;
+    if (r && r.x === x && r.y === y && r.w === w && r.h === h && r.beside === beside) return r;
+    return this.layout = { x, y, w, h, beside };
   }
   hide() {
     // A hidden label otherwise keeps its last full text canvas per resident.
@@ -1291,21 +1299,27 @@ class ThoughtBubble {
     this.bg.roundRect(0, 0, this.bgW, this.bgH, CORNER_RADIUS);
     this.bg.fill({ color: FILL_COLOR });
     this.bg.stroke({ color: OUTLINE_COLOR, width: 1 });
+    if (!this.speech) return;
+    this.tall = null;
     this.tail.clear();
-    this.tail.x = 0;
-    if (this.speech) {
-      const x = Math.round(this.bgW / 2);
-      this.tail.poly(this.speech === "below" ? [x - 5, 1, x, -6, x + 5, 1] :
-        [x - 5, this.bgH - 1, x, this.bgH + 6, x + 5, this.bgH - 1])
-        .fill(FILL_COLOR).stroke({ color: OUTLINE_COLOR, width: 1 });
-      return;
-    }
-    const baseX = this.bgW * 0.32;
-    const puff = (cx, cy, r) => {
-      this.tail.circle(cx, cy, r).fill({ color: FILL_COLOR }).stroke({ color: OUTLINE_COLOR, width: 1 });
+    this.tail.position.set(0, 0);
+    this.tail.scale.set(1);
+    const x = Math.round(this.bgW / 2);
+    this.tail.poly(this.speech === "below" ? [x - 5, 1, x, -6, x + 5, 1] :
+      [x - 5, this.bgH - 1, x, this.bgH + 6, x + 5, this.bgH - 1])
+      .fill(FILL_COLOR).stroke({ color: OUTLINE_COLOR, width: 1 });
+  }
+  drawDots() {
+    this.tail.clear();
+    const puff = (x, y, r) => {
+      this.tail.circle(x, y, r).fill({ color: FILL_COLOR }).stroke({ color: OUTLINE_COLOR, width: 1 });
     };
-    puff(baseX, this.bgH + 4, 3);
-    puff(baseX - 5, this.bgH + 9, 2);
+    puff(-2, 6, 3.5);
+    if (this.tall) {
+      puff(0, 17, 3);
+      puff(2, 27, 2.5);
+      puff(7, 36, 2);
+    } else puff(5, 13, 2);
   }
 }
 function paintCup(g, x, y, leftHandle = false) {
@@ -1347,7 +1361,7 @@ class Character {
   fadeDirection = null;
   fadeDuration = 0;
   fadeElapsed = 0;
-  hideTimer = null;
+  fadeStart = 1;
   thoughtBubble;
   /** Persistent nameplate below the feet — unlike the thought bubble, never
    *  fades independently. World-positioned rather than parented to the sprite
@@ -1459,7 +1473,7 @@ class Character {
     const sprite = this.sprite.container;
     const step = advanceAlongPath(sprite.x, sprite.y, this.chairSteps, p => p, CHAIR_SPEED * dt);
     const dx = step.x - sprite.x, dy = step.y - sprite.y;
-    const moved = Math.abs(dx) + Math.abs(dy);
+    const moved = CHAIR_SPEED * dt - step.leftover;
     this.sprite.setPosition(step.x, step.y);
     if (step.consumed) this.chairSteps.splice(0, step.consumed);
     const seat = this.chairRoute.at(-1);
@@ -1471,9 +1485,7 @@ class Character {
       this.sprite.setAnimation(this.seatAnim, this.direction);
     } else {
       const dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
-      this.stride = ((this.stride || 0) + moved) % WALK_STRIDE_PX;
-      const q = WALK_STRIDE_PX / 4;
-      this.foot = this.stride < q || this.stride >= q * 2 && this.stride < q * 3 ? 0 : this.stride < q * 2 ? 1 : 2;
+      advanceFeet(this, moved);
       this.sprite.setAnimation("walk", dir);
       this.sprite.sprite.currentFrame = this.foot === 2 ? 3 : this.foot;
     }
@@ -1662,15 +1674,10 @@ class Character {
   hideThought() {
     this.thoughtBubble.startLinger();
   }
-  thoughtAnchorY() {
-    // A rear desk puts the monitor above the head. Keep the bubble and
-    // its overlap bounds above the bezel, even at small camera scales.
-    return this.sprite.container.y - (this.sitting && this.rearDesk ? 13 : 0);
-  }
   /** The thought cloud's current base screen rect (no lift), or null if hidden.
    *  The scene uses this to detect and resolve overlapping bubbles. */
   getThoughtLayout() {
-    return this.thoughtBubble.getLayout(this.sprite.container.x, this.thoughtAnchorY());
+    return this.thoughtBubble.getLayout(this.sprite.container.x, this.sprite.container.y, this.sitting && this.rearDesk);
   }
   /** Shift this avatar's thought cloud up by `px` so it clears a nearby one. */
   setThoughtLift(px) {
@@ -1722,7 +1729,12 @@ class Character {
     this.statusGlyph = glyph;
     this.glyphElapsed = 0;
     this.overlay.visible = glyph !== "none";
-    if (glyph === "none") this.overlay.clear();
+    this.overlay.alpha = 1;
+    this.overlay.clear();
+    if (glyph === "blocked") {
+      this.overlay.rect(-1, -34, 2, 5).fill(16739179);
+      this.overlay.rect(-1, -28, 2, 2).fill(16739179);
+    }
   }
   nod(amount) {
     // Move the pixels inside the crop, leaving the hit area and plaque still.
@@ -1798,10 +1810,6 @@ class Character {
     });
   }
   show(parent) {
-    if (this.hideTimer) {
-      clearTimeout(this.hideTimer);
-      this.hideTimer = null;
-    }
     this.isVisible = true;
     this.sprite.setAlpha(0);
     parent.addChild(this.workGlow);
@@ -1816,25 +1824,17 @@ class Character {
     this.fadeDuration = 0.5;
     this.fadeElapsed = 0;
   }
-  hide(delay = 0) {
-    if (this.hideTimer) {
-      clearTimeout(this.hideTimer);
-      this.hideTimer = null;
-    }
-    const begin = () => {
-      this.hideTimer = null;
-      this.fadeDirection = "out";
-      this.fadeDuration = 0.6;
-      this.fadeElapsed = 0;
-    };
-    if (delay > 0) this.hideTimer = setTimeout(begin, delay);
-    else begin();
+  hide() {
+    this.fadeStart = this.sprite.container.alpha;
+    this.fadeDirection = "out";
+    this.fadeDuration = 0.6;
+    this.fadeElapsed = 0;
   }
-  update(dt, still = this.motion.matches) {
+  advanceFade(dt, still) {
     if (this.fadeDirection) {
       this.fadeElapsed += still ? this.fadeDuration : dt;
       const t = Math.min(this.fadeElapsed / this.fadeDuration, 1);
-      this.sprite.setAlpha(this.fadeDirection === "in" ? t : 1 - t);
+      this.sprite.setAlpha(this.fadeDirection === "in" ? t : this.fadeStart * (1 - t));
       if (t >= 1) {
         const reachedZero = this.fadeDirection === "out";
         this.fadeDirection = null;
@@ -1849,6 +1849,9 @@ class Character {
         }
       }
     }
+  }
+  update(dt, still = this.motion.matches) {
+    this.advanceFade(dt, still);
     this.thoughtBubble.update(dt);
     if (!this.isVisible) return;
     // Both idle and seated animations have a single frame. Gestures are
@@ -1864,7 +1867,7 @@ class Character {
       this.sprite.container.y = this.py + this.deskLift * (blend - Number(this.sitting));
     }
     this.sprite.container.zIndex = this.sprite.container.y;
-    this.thoughtBubble.setPosition(this.sprite.container.x, this.thoughtAnchorY());
+    this.thoughtBubble.setPosition(this.sprite.container.x, this.sprite.container.y, this.sitting && this.rearDesk);
     if (this.nameTag) {
       this.nameTag.x = Math.round(this.sprite.container.x);
       this.nameTag.y = Math.round(this.sprite.container.y + NAME_TAG_OFFSET_Y);
@@ -2028,14 +2031,13 @@ class Character {
     if (this.statusGlyph === "none") return;
     this.glyphElapsed = dt ? this.glyphElapsed + dt : 0;
     const g = this.overlay;
+    if (this.statusGlyph === "blocked") {
+      g.alpha = attentionAlpha(this.glyphElapsed);
+      return;
+    }
     g.clear();
     const yTop = -34;
-    if (this.statusGlyph === "blocked") {
-      if (Math.floor(this.glyphElapsed / 0.4) % 2 === 0) {
-        g.rect(-1, yTop, 2, 5).fill(16739179);
-        g.rect(-1, yTop + 6, 2, 2).fill(16739179);
-      }
-    } else if (this.statusGlyph === "success") {
+    if (this.statusGlyph === "success") {
       const p = (Math.sin(this.glyphElapsed * 18) + 1) / 2;
       const s = 2 + p * 2;
       g.rect(-0.5, yTop - s, 1, s * 2).fill(16767293);
@@ -2123,15 +2125,12 @@ class Character {
     const remX = target ? (target.x + .5) * ts - this.px : 0;
     const remY = target ? (target.y + 1) * ts - this.py : 0;
     this.direction = segmentDirection(this.direction, remX, remY, dx, dy);
-    const facing = travelPose(this, this.direction, Math.abs(dx) + Math.abs(dy),
+    const facing = travelPose(this, this.direction, budget - step.leftover,
       remX, remY, next ? next.x - target.x : 0, next ? next.y - target.y : 0, !next);
     if (!this.path.length) this.curSpeed = 0;
     this.sprite.setAnimation(this.path.length ? "walk" : "idle", facing);
     if (this.path.length) this.sprite.sprite.currentFrame = this.foot === 2 ? 3 : this.foot;
-    let offset = this.traffic.offset(this);
-    // A passing sidestep must stay on the same walkable floor as the route.
-    if (offset && !this.mapRenderer.isWalkable(Math.floor((this.px + offset.x) / ts),
-      Math.floor((this.py + offset.y - ts / 2) / ts))) offset = null;
+    const offset = this.traffic.offset(this);
     this.passing = !!offset;
     this.sprite.setPosition(
       this.px + this.leadX + (offset?.x ?? 0),
@@ -2139,10 +2138,6 @@ class Character {
     );
   }
   destroy() {
-    if (this.hideTimer) {
-      clearTimeout(this.hideTimer);
-      this.hideTimer = null;
-    }
     this.thoughtBubble.destroy();
     this.sprite.destroy(); // includes the crop mask, overlay and effects
     this.workGlow.destroy();
@@ -2264,7 +2259,7 @@ const officeTilesetUrl = "" + new URL("office-tileset-CHQT-uYL.png", import.meta
 const a5FloorsWallsUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAIACAYAAABtmrL7AAAAAXNSR0IArs4c6QAADmFJREFUeJzt3c2PHGedB/Bf2x2P7RBAWUI2K0GQ4oNfolXyB5BEEV57j7snJEBIcIhIQFGQwj/BASGUSDmtEBxX4oitQVbs3Ts+rF+EyMGJFhSSzSpvtscZezi0n4mnPD3V1V0vPfP7fC6VaXfVU1Vd+T6/rup6ahQteer40YiIOHnqVERE/PwXvyyvb7TVxhAuXr46ioh49ZWXIyJi9ezZ8vqwK1ZR9n9E7Or9vQuMYgk//3ntG3oFgOGM215gtef/46UrbTfRq6dPHNuIyXaNYmtPu9Rm3e9PnzjW6P17RdPtLu/fa1QAkFjrFcBe6fmLsh2lEijfAWEvUAFAYgIAEhMAkJgAgMQEACTW+lWAWS3bddW9ctWiaLp/l+3z6EvW7S5UAJDYYBVAsXruzKDtn3z+9KDtd2XW/Vq2f+jPoW9Nt3uvHicqAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhs1NaCnjp+tPznRkTEHy9d2fH9T5841lbTrWiwvqOIiIuXry7U3j37q20bXS2YiDb/n7nXosfTvFQAkNh46BXI6oUXX4qIiDdef02Pvbu0+nm98OJLo4iIH/34J20udmYqAEhssAqg7jv3XvfEkSMRA+6H6jmYbJ/Hsmz/6tkzg7RbqAAgMecABnLy1OmhV4ElMPRxoAKAxAQAJCYAILHWzwFcvHx1FJOzrDP9InDZlbPFZbva+gVfOfs79HdAhuUqADCY1iuAV195OSIifv6LX26pBHar0vOX7Vo9e7aV5b715z9HRMTPftrNPRFNK69luzdj2XS1f8ovQoeiAoDEurgbMIVlvxuw6d2NiS3F/nI3INC71s4BDJVgu1Xb+2vRiiLb52d/TagAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxFobD6DvEYGWeESeXcn+aKbt/WVEIKB345JkLSZQ16MAtzImWxmN9Y3XX9vVoxZP02AU2z25/U0NuL8GHZNRBQCJdfZ04AajrM71/kU9ceTITO3udWW/Zt8PfVuW5zCoACCxziqAZeeZfKACgNQEACQmACCxtAGwevbM4M9mh6GlDQAg8VWAtZvXI5boeuzQ7IecVACQWOIK4NOIiFg91+55gJPPT35f0NUvIYda37Y13f693v5QVACQ2HivPOe8qWefe2boVYDBqQAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgsfFTx49GRETbIwO9/+61Tt8PbVqWMfr6pgKAxNKOCQj3MiowkI4AgMQEACQmACAxAQCJCQBITABAYmmfDty1ptd5l+W68FCyb/9QVACQmAqgI6vnzuz47yefP73Q+/eauu1v217fn7NSAUBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAImlDYDzb16I829eGHo1YFBpAwDocESgpiOuDDVCy24bGWa3rS/LTQUAiXVRAYw6WGZn2h6LrvTQX3n08Ubzzfr+ttf37Jk/jCIiVs9OlnvyVLcVRmnn2PETERFx5fKljU4brHHs+IlBtv+FF1+KiIg3Xn+t0/bqqAAgsdYqgIuXr7a1qF48+9wzQ6/CUjh1+lsREfHIP36j13afOn601/amuXL5UkRE/Mvpfx16VQahAoDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEOns68LI7/+aFCE8I2twP5KQCgMTSVgDXrr0dcc/TfHeLttf3e9//bqvLm9du+xz2ChUAJJa2AvjNr39b/nPU8qK7ft59q+t7z34YStv7nwZUAJBY2grg4uWrEfc8p778Pa++n3e/6PoObbev/16hAoDEBAAkJgAgMQEAiQkASEwAQGICABJL+zuArj194lin74c2qAAgMRVAR1bPndnx36t3vzV9P7RBBQCJCQBITABAYgIAEhMAkJgAgMQEACQmACAxAQCJCQBITABAYgIAEhMAkJgAgMQEACQmACAxAQCJCQBITABAYp7N3pLydODvff+7ERHx+ONfj4iIZ597Zsv7zr95ISIiLpz/ry2vP/PsN3d8/7Vrb0dExG9+/dsIT9elJSoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJjTqDzVtm9PHDsRERFHjj25ZdqX26O1yvRWr+1/evOBiIi4vlamB3pt/6sHJ9v96KEy7Xf7r98+GBERN+5sndZZX1/f9vXxeNxo/ocOTqZfPDSZPvyFmWaPz25t3/4DB2Zrv8z/lw8n+/v/125HRMQnG5MHdR9emW05TV1fW787nbR34+7U04EhsXFEbAzR8FtXLkVExOl///YQzcf+jZWIiLi17+NB2n/w4GcREfH+Rw8O0v7fbk62/58fHmb7D++/GRERH6x/udF8paf/5NPrERHxhQcPzzX/e3d74G880mj2zZ7+4w8+iYiIh2YtHSrzP3x3+y9+ODkOvvZIs+1oqlQW//fR1kpPBQCJdfOFA5hJ1z3/tPbeeW9SQakAIDEVACRUKgEVACSmAoCEnAMABABkJgAgMQEAiQkASEwAQGICABLzOwCWQvXuvrq/q/Mtqnp3X93f1fl2KxUAJKYCYClUe/a6v+ter1OtHKo9e93fda/XWZbKQQUAiQkASEwAQGICABITAJCYAIDEBAAk5ncAkJAxAQEVAGRkTEBABQBDKj1xX08IKu0VKgBITAXAoNq6n3/e8QTauitv3vEEimolUO2p51W3PBUAJDb673P/sRE93p9cTcDf/c/BiIg48OhKL+3fendty99H/2Hr8+ZntejINGX+P33wdsQc3wGriT7v/Hc2/ilijv1f3Y/zzv9vT96MmOP4W3RknjJ/Of6q2j4eq/ur2Df6y7avt31OQAUA3Gfc98gk1e9CffX8RWmvJPK8PXd1vmmvT1PeN2/PXZ2v6dnk8r6/jubruauf27TXpynv+/iD9xu1X/1OXff6NJ+/b2sF0NXxWD3upunqasC0cwEqAEhssKsAnyfwlwZpfzPpP7w10/vrevhpZ53bUtfDVxO+7Z6kroev9nBt96R1Pfy0s+6zWrSimaa6nGmVwKIV3TTV5VSPExUAJDZYBbB5Fve9YdrfTODtTwJvmve7fVuVwLzf7dvqQeb9bt9WDzrvd/tZ5+uq568uf1ol8NhGNz1/Me14cDcg4JeA0yzagy9aCSzaEyxaCSzaEy5aCcz7Xb6Y95xA11cB6nR9FaBKBQCJqQAq2j6L37QS6Os74DR9fQeeZtGev2rRqwN7nQoAElMB3NXV9fuirhLo+r7wukqgq+v3RV0l0HUPrRLYngoAEktfAXTd81dVK4E/vTf5LXxfI8JUK4E7G932/FXVSuChJ/vtke+7L3+g36EsCxUAJCYAIDEBAImlPwfQ9V18VdV2ur6Lr6raThkPoOurAEW1nTIeQF9n5+9vZ5i7UZeFCgASS18BFF1XAnXL7boSqFtu1/fz1y236+v0rv9vTwUAiakAKtquBJoup+1KoOly2q4Emi6n7UpAz78zFQAkZkzAKWMCLloJLFpBLFoJLFpBLFoJLFpBLFoJzDvfUOdAir7PAakAIDFjAtaMCdi0Emj7KkLTSqDtHqRpJdB2D9q0Emja89eN2tvVOZDy+jujnUft7eockFGBgRj3fZa0+ky3vn6BVm2vqbpKoOtfEtb1DF3/krCuZ+z6c6yrBBY9jqdVAouatp+qpo3au6hpx0mhAoDENs8BzPoc86ZmXV41geftqavqlrfouP/V12c173gA057xNv/TgRcb97/6+qzmHQ9g2vE099OFKw/n7foqQJ2urwJUqQAgsdHv//NXG9v9Q1sVQDEtof+6dngUEXHlk+3bu7N2Z6729q1sn21leQ8dGEVExKH9k78P75tM12/f3nG54/37J9Px/i2vr6/fbjT/jTuTHmH0wOT9t0eTvw+v7Hxh5vra+t3p1nYOr+xvNv/NA5P1uHs34L6VByfTg/t3mDvizs3bd6dbP5d9B/c1mv+xlc8iIuIroxsREfHoocnvMdZvre84//jAeMu0KPPNOv+7Nybb/7cbk+3/348m612Om1m3p051f31+PE+2e1Smo5sREXFo83Oc7fOsUz1eblSOGxUAJHZfvLTd81eXW60EHluZfDf5wXd+2Em7wHQqAEjsvqsARVtXA6rLqVYC1e9yQH9UAJDYuKuev5j2+4Iy/azmrC3QHRUAJNb7VYCqB5wDgMGoACAxAQCJCQBITABAYgIAEhMAkJgAgMQEACQmACAxAQCJCQBITABAYgIAEhMAkJgAgMTuuxm/7RGB6pZrRCAYjgoAEhvXjdrb9qjA1deNCgzDUQFAYpvd77RKYFF1T3Gte5Yb0B0VACTW+1UAYHmoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAX+DsVnwvKX4RkOQAAAABJRU5ErkJggg==";
 const interiorsUrl = "" + new URL("interiors-CQGBjffT.png", import.meta.url).href;
 const officeMapRaw = '{"compressionlevel":-1,"height":22,"infinite":false,"layers":[{"data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,1697,1699,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,1713,1715,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"height":22,"id":1,"name":"floor","opacity":1,"type":"tilelayer","visible":true,"width":34,"x":0,"y":0},{"data":[514,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,522,517,530,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,554,533,530,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,533,530,0,0,0,0,0,0,611,611,0,0,0,0,0,0,0,0,0,611,0,0,0,0,0,0,611,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,643,643,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,643,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,643,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,643,643,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,643,643,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,643,0,0,0,0,0,0,0,533,530,522,522,522,522,0,522,522,522,522,522,522,522,0,522,522,522,522,522,0,0,0,0,0,0,643,0,0,0,0,0,0,0,533,530,554,554,554,554,0,554,554,554,554,554,554,554,0,554,554,554,554,554,0,0,0,0,0,0,522,0,522,522,522,522,522,522,533,530,570,570,570,570,0,570,570,570,570,570,570,570,0,570,570,570,570,570,0,0,0,0,0,0,554,0,554,554,554,554,554,554,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,0,570,570,570,570,570,570,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,611,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,530,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,643,0,0,0,0,0,0,0,0,533,578,579,579,579,579,579,579,579,579,579,579,579,579,579,579,579,0,579,579,579,579,579,579,579,579,579,579,579,579,579,579,579,579,581],"height":22,"id":2,"name":"walls","opacity":1,"type":"tilelayer","visible":true,"width":34,"x":0,"y":0},{"data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,266,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,281,282,0,0,0,0,0,0,0,468,0,0,0,0,257,257,257,257,0,0,468,0,0,0,0,0,0,0,0,0,0,0,0,0,297,298,0,0,0,0,289,0,0,0,0,0,0,1610612898,1610612914,2684354789,2684354789,1610612914,1610612930,260,0,0,0,0,0,0,0,0,0,2,3,4,2,3,4,0,0,0,0,2,3,4,0,0,0,0,0,1610612897,1610612913,1610612965,1610612965,1610612913,1610612929,276,0,0,0,0,0,0,0,0,0,0,289,0,0,289,0,0,0,0,0,18,289,20,0,0,0,0,0,0,274,274,274,274,0,0,0,0,2,3,4,2,3,4,0,0,305,0,0,305,0,0,0,0,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,289,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1029,1026,1027,0,0,2,3,4,0,2,3,4,0,2,3,4,0,2,3,4,0,2,3,4,0,2,3,4,0,0,0,0,0,0,1041,1042,1043,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,0,1633,1633,0,1044,0,1061,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,0,305,305,0,1073,1074,1075,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,39,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,305,0,0,0,297,0,0,2,3,4,0,2,3,4,0,2,3,4,0,2,3,4,0,2,3,4,0,2,3,4,0,0,0,0,0,269,191,192,0,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,289,0,0,0,38,40,39,285,207,208,2248,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,305,0,0,0,54,56,55,301,223,224,2264,0,0,470,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,297,0,0,0,0,0,471,0,0,0,0,0,0,0,472,2280,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"height":22,"id":3,"name":"furniture-below","opacity":1,"type":"tilelayer","visible":true,"width":34,"x":0,"y":0},{"data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,354,327,328,0,0,0,0,0,0,327,328,0,0,327,328,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,370,343,344,0,0,452,0,0,0,343,344,0,0,343,344,0,452,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,451,0,0,0,0,395,0,0,0,0,0,0,0,0,0,0,0,381,382,0,381,382,0,0,0,0,431,432,349,0,0,0,0,0,467,258,258,258,258,411,0,0,0,0,365,366,0,365,366,0,18,19,20,18,19,20,0,0,0,0,0,19,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,365,366,0,0,365,366,0,0,365,366,0,0,365,366,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,381,382,0,0,381,382,0,0,381,382,0,0,381,382,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,18,19,20,0,18,19,20,0,18,19,20,0,18,19,20,0,18,19,20,0,0,0,0,0,0,0,1610613812,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1650,1650,0,0,0,281,0,0,0,365,366,0,0,365,366,0,0,365,366,0,0,365,366,0,0,365,366,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,381,382,0,0,381,382,0,0,381,382,0,0,381,382,0,0,381,382,0,0,313,0,0,0,0,0,0,0,0,18,19,20,0,18,19,20,0,18,19,20,0,18,19,20,0,18,19,20,0,18,19,20,0,0,329,330,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,281,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"height":22,"id":4,"name":"furniture-above","opacity":1,"type":"tilelayer","visible":true,"width":34,"x":0,"y":0},{"data":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,1,1,1,0,0,1,1,1,1,0,0,1,1,0,0,0,0,0,0,1,0,1,1,0,1,1,1,1,1,1,0,0,0,0,0,1,1,0,1,1,1,1,1,1,1,0,1,0,0,0,0,0,0,1,1,1,1,1,1,1,0,1,1,0,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,0,1,0,1,1,0,1,1,1,1,0,1,1,0,1,0,1,1,0,1,1,1,0,0,1,1,0,0,1,1,1,1,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,1,1,0,1,1,0,1,1,0,0,0,0,0,0,0,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0,0,0,0,0,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0,0,0,0,0,0,1,0,1,1,1,1,1,1,1,1,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,0,0,0,0,1,1,1,1,1,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,0,1,1,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,1,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,1,1,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,1,0,0,0,0,0,0,0,1,1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,1,0,0,1,1,1,0,1,1,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,1,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"height":22,"id":5,"name":"collision","opacity":1,"type":"tilelayer","visible":true,"width":34,"x":0,"y":0},{"draworder":"topdown","id":6,"name":"spawn-points","objects":[{"id":0,"name":"desk-ceo","type":"","x":48,"y":64,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"pc-1","type":"","x":32,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"pc-2","type":"","x":96,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"pc-3","type":"","x":160,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"pc-4","type":"","x":224,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"pc-5","type":"","x":288,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"pc-6","type":"","x":352,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-team-lead","type":"","x":32,"y":288,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-backend-engineer","type":"","x":96,"y":288,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-product-manager","type":"","x":160,"y":288,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-data-engineer","type":"","x":224,"y":288,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-project-manager","type":"","x":288,"y":288,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-market-researcher","type":"","x":352,"y":288,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-agent-organizer","type":"","x":320,"y":112,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"warroom-seat","type":"","x":368,"y":112,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-chief-architect","type":"","x":432,"y":80,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"desk-ui-ux-expert","type":"","x":480,"y":80,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"entrance","type":"","x":256,"y":320,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"cafe-seat-1","type":"","x":432,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"cafe-seat-2","type":"","x":432,"y":240,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"cafe-seat-3","type":"","x":448,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"cafe-seat-4","type":"","x":448,"y":240,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"cafe-stand-coffee","type":"","x":416,"y":320,"width":0,"height":0,"rotation":0,"visible":true,"point":true},{"id":0,"name":"cafe-stand-vending","type":"","x":464,"y":208,"width":0,"height":0,"rotation":0,"visible":true,"point":true}],"opacity":1,"type":"objectgroup","visible":true,"x":0,"y":0},{"draworder":"topdown","id":7,"name":"zones","objects":[{"id":0,"name":"boardroom","type":"","x":144,"y":48,"width":144,"height":80,"rotation":0,"visible":true},{"id":0,"name":"cafeteria","type":"","x":384,"y":192,"width":128,"height":128,"rotation":0,"visible":true}],"opacity":1,"type":"objectgroup","visible":true,"x":0,"y":0}],"nextlayerid":8,"nextobjectid":1,"orientation":"orthogonal","renderorder":"right-down","tiledversion":"1.12.0","tileheight":16,"tilesets":[{"columns":16,"firstgid":1,"image":"../tilesets/office-tileset.png","imageheight":512,"imagewidth":256,"margin":0,"name":"office-tileset","spacing":0,"tilecount":512,"tileheight":16,"tilewidth":16},{"firstgid":513,"source":"A5 Office Floors & Walls.tsx"},{"firstgid":1025,"source":"interiors.tsx"}],"tilewidth":16,"type":"map","version":"1.10","width":34}';
-const brooklyn99MapRaw = '{"compressionlevel":-1,"infinite":false,"orientation":"orthogonal","renderorder":"right-down","width":36,"height":24,"tilewidth":16,"tileheight":16,"nextlayerid":99,"nextobjectid":20,"version":"1.10","tiledversion":"1.10.2","type":"map","tilesets":[{"firstgid":1,"columns":16,"image":"../tilesets/office-tileset.png","imageheight":512,"imagewidth":256,"margin":0,"name":"office-tileset","spacing":0,"tilecount":512,"tileheight":16,"tilewidth":16},{"firstgid":513,"source":"A5 Office Floors & Walls.tsx"},{"firstgid":1025,"source":"interiors.tsx"}],"layers":[{"id":1,"name":"floor","type":"tilelayer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,783,784,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":2,"name":"walls","type":"tilelayer","data":[570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,570,570,570,570,0,0,570,570,570,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,570,0,0,570,570,570,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,0,0,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":3,"name":"furniture-below","type":"tilelayer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":4,"name":"furniture-above","type":"tilelayer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":5,"name":"collision","type":"tilelayer","data":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,1,1,1,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":6,"name":"spawn-points","type":"objectgroup","objects":[{"id":1,"name":"desk-ceo","point":true,"x":496,"y":80,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":2,"name":"pc-1","point":true,"x":80,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":3,"name":"pc-2","point":true,"x":160,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":4,"name":"pc-3","point":true,"x":240,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":5,"name":"pc-4","point":true,"x":320,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":6,"name":"pc-5","point":true,"x":80,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":7,"name":"pc-6","point":true,"x":160,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":8,"name":"pc-7","point":true,"x":240,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":9,"name":"pc-8","point":true,"x":320,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":10,"name":"cafe-seat-1","point":true,"x":464,"y":224,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":11,"name":"cafe-seat-2","point":true,"x":464,"y":256,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":12,"name":"cafe-seat-3","point":true,"x":512,"y":224,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":13,"name":"cafe-seat-4","point":true,"x":512,"y":256,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":14,"name":"cafe-stand-coffee","point":true,"x":480,"y":320,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":15,"name":"cafe-stand-vending","point":true,"x":528,"y":192,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":16,"name":"entrance","point":true,"x":272,"y":352,"width":0,"height":0,"rotation":0,"type":"","visible":true}],"draworder":"topdown","opacity":1,"visible":true,"x":0,"y":0},{"id":7,"name":"zones","type":"objectgroup","objects":[{"id":17,"name":"boardroom","x":32,"y":32,"width":128,"height":80,"rotation":0,"type":"","visible":true},{"id":18,"name":"cafeteria","x":448,"y":160,"width":112,"height":192,"rotation":0,"type":"","visible":true},{"id":19,"name":"holding","x":16,"y":288,"width":64,"height":64,"rotation":0,"type":"","visible":true}],"draworder":"topdown","opacity":1,"visible":true,"x":0,"y":0}]}';
+const brooklyn99MapRaw = '{"compressionlevel":-1,"infinite":false,"orientation":"orthogonal","renderorder":"right-down","width":36,"height":24,"tilewidth":16,"tileheight":16,"nextlayerid":99,"nextobjectid":20,"version":"1.10","tiledversion":"1.10.2","type":"map","tilesets":[{"firstgid":1,"columns":16,"image":"../tilesets/office-tileset.png","imageheight":512,"imagewidth":256,"margin":0,"name":"office-tileset","spacing":0,"tilecount":512,"tileheight":16,"tilewidth":16},{"firstgid":513,"source":"A5 Office Floors & Walls.tsx"},{"firstgid":1025,"source":"interiors.tsx"}],"layers":[{"id":1,"name":"floor","type":"tilelayer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,783,784,0,0,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,799,800,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,783,784,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":2,"name":"walls","type":"tilelayer","data":[570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,570,570,570,570,0,0,570,570,570,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,570,0,0,570,570,570,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,570,0,0,0,0,0,0,0,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,0,0,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570,570],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":3,"name":"furniture-below","type":"tilelayer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,468,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,470,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,297,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,471,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,472,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,2,3,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,289,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,305,0,0,0,0,305,0,0,0,0,305,0,0,297,0,305,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":4,"name":"furniture-above","type":"tilelayer","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,365,366,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,381,382,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,18,19,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":5,"name":"collision","type":"tilelayer","data":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,1,1,1,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"width":36,"height":24,"x":0,"y":0,"opacity":1,"visible":true},{"id":6,"name":"spawn-points","type":"objectgroup","objects":[{"id":1,"name":"desk-ceo","point":true,"x":496,"y":80,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":2,"name":"pc-1","point":true,"x":80,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":3,"name":"pc-2","point":true,"x":160,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":4,"name":"pc-3","point":true,"x":240,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":5,"name":"pc-4","point":true,"x":320,"y":208,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":6,"name":"pc-5","point":true,"x":80,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":7,"name":"pc-6","point":true,"x":160,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":8,"name":"pc-7","point":true,"x":240,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":9,"name":"pc-8","point":true,"x":320,"y":304,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":10,"name":"cafe-seat-1","point":true,"x":464,"y":224,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":11,"name":"cafe-seat-2","point":true,"x":464,"y":256,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":12,"name":"cafe-seat-3","point":true,"x":512,"y":224,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":13,"name":"cafe-seat-4","point":true,"x":512,"y":256,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":14,"name":"cafe-stand-coffee","point":true,"x":480,"y":320,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":15,"name":"cafe-stand-vending","point":true,"x":528,"y":192,"width":0,"height":0,"rotation":0,"type":"","visible":true},{"id":16,"name":"entrance","point":true,"x":272,"y":352,"width":0,"height":0,"rotation":0,"type":"","visible":true}],"draworder":"topdown","opacity":1,"visible":true,"x":0,"y":0},{"id":7,"name":"zones","type":"objectgroup","objects":[{"id":17,"name":"boardroom","x":32,"y":32,"width":128,"height":80,"rotation":0,"type":"","visible":true},{"id":18,"name":"cafeteria","x":448,"y":160,"width":112,"height":192,"rotation":0,"type":"","visible":true},{"id":19,"name":"holding","x":16,"y":288,"width":64,"height":64,"rotation":0,"type":"","visible":true}],"draworder":"topdown","opacity":1,"visible":true,"x":0,"y":0}]}';
 const OFFICE_THEME = {
   id: "office",
   mapRaw: officeMapRaw,
@@ -2393,9 +2388,7 @@ const BROOKLYN99_THEME = {
     clock: { x: 1, y: 1 }
     // top-left corner → CLOSING TIME
   },
-  // Placeholder errand anchors authored to brooklyn99.tmj's open floor (verified
-  // walkable against the map's collision layer + desk stamps). The godOnly spots
-  // sit inside Holt's glass office.
+  // Stand beside solid bins and plants. The godOnly spots are inside Holt's office.
   errandSpots: [
     // public plants around the bullpen
     { kind: "water", stand: { x: 2, y: 13 }, facing: "left", fx: { x: 1, y: 13 }, duration: 4.5 },
@@ -3041,8 +3034,12 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
   const pausedRef = reactExports.useRef(paused);
   reactExports.useEffect(() => {
     pausedRef.current = paused;
+    if (paused) appRef.current?.floorDelta?.(0);
     applyFloorPause([appRef.current?.ticker, Ticker.system], paused);
-    if (paused) appRef.current?.floorEvents?.clear();
+    if (paused) {
+      appRef.current?.finishDepartures?.();
+      appRef.current?.floorEvents?.clear();
+    }
   }, [paused]);
   reactExports.useEffect(() => {
     const host = hostRef.current;
@@ -3051,11 +3048,15 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
     const mountId = ++mountIdRef.current;
     const app = new Application();
     appRef.current = app;
+    let retry;
+    const dispose = floorDisposer(app, FLOOR_DESTROY);
     const runtimes = /* @__PURE__ */ new Map();
     const seatClaims = /* @__PURE__ */ new Set();
     const pendingAdds = /* @__PURE__ */ new Set();
     const init = async () => {
       const theme = await loadTheme(officeTheme, (id) => themeFailedRef.current(id));
+      const power = await floorPowerPreference();
+      if (mountIdRef.current !== mountId) return;
       await app.init({
         // No colour at all on Home: Pixi clears to it unmultiplied, so even at alpha 0 it lightens the page behind.
         ...onPage ? { backgroundAlpha: 0 } : { background: hexNum(theme.palette.background) },
@@ -3067,15 +3068,15 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         // with. Render at the real device pixel density instead, floored at 2
         // so the half-scale-supersampled bubble text stays legible even at
         // 100% scaling. autoDensity keeps the canvas CSS size in logical px.
-        resolution: Math.max(window.devicePixelRatio || 1, 2),
+        resolution: floorResolution(host.clientWidth || 800, host.clientHeight || 600, 2),
         autoDensity: true,
         width: host.clientWidth || 800,
         height: host.clientHeight || 600,
         // Graphics on GPU: ask for the faster graphics card (the mode this run started with).
-        ...await floorPowerPreference()
+        ...power
       });
       if (mountIdRef.current !== mountId) {
-        safeDestroy(app);
+        dispose();
         return;
       }
       while (host.firstChild) host.removeChild(host.firstChild);
@@ -3091,12 +3092,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           host.appendChild(floorNote(t("office.gpuError")));
         }
       });
-      const tilesetTextures = await Promise.all(
-        themeTilesetUrls(theme).map(loadTexture)
-      );
-      if (mountIdRef.current !== mountId) {
+      const tiles = await Promise.allSettled(themeTilesetUrls(theme).map(loadTexture));
+      const failed = tiles.find(tile => tile.status === "rejected");
+      const tilesetTextures = tiles.map(tile => tile.value);
+      if (failed || mountIdRef.current !== mountId) {
         for (const tex of tilesetTextures) tex?.destroy(true);
-        safeDestroy(app);
+        if (failed) throw failed.reason;
+        dispose();
         return;
       }
       const world = new Container();
@@ -3133,7 +3135,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
       }
       if (mountIdRef.current !== mountId) {
-        safeDestroy(app);
+        dispose();
         return;
       }
       console.log(`[OfficeFloor] map ${mapRenderer.width}x${mapRenderer.height}, ${mapRenderer.tileCount} tile sprites rendered`);
@@ -3303,7 +3305,6 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       sinkG.position.set(SINK_TILE.x * ts0, SINK_TILE.y * ts0);
       sinkG.zIndex = (SINK_TILE.y + 1) * ts0;
       charLayer.addChild(sinkG);
-      let sinkBusy = 0;
       const drawSink = (t2) => {
         sinkG.clear();
         sinkG.rect(2, 6, 12, 8).fill(12174025);
@@ -3311,8 +3312,10 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         sinkG.rect(7, 9, 2, 2).fill(6121327);
         sinkG.rect(7, 2, 2, 4).fill(7042688);
         sinkG.rect(6, 2, 4, 1).fill(7042688);
-        if (sinkBusy > 0) {
-          sinkG.rect(7, 6, 2, 4).fill({ color: 10475248, alpha: 0.9 });
+        if (t2 > 0) {
+          const dip = Math.sin(t2 * Math.PI * 2.5);
+          paintCup(sinkG, 6 + Math.round(dip), 11 + Math.round(Math.abs(dip)), dip < 0);
+          sinkG.rect(7, 6, 2, 3).fill({ color: 10475248, alpha: 0.9 });
           for (let i = 0; i < 3; i++) {
             const ph = (t2 * 1.2 + i / 3) % 1;
             sinkG.circle(4 + i * 4, 7 - ph * 4, 1).fill({ color: 16777215, alpha: 0.7 * (1 - ph) });
@@ -3347,7 +3350,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
         c.arrivalCallback = null;
         c.thoughtBubble.hide();
-        if (c.isCarryingCup() || c.hasCupOnDesk()) {
+        if (phase === "washing" || c.isCarryingCup() || c.hasCupOnDesk()) {
           c.setCarryingCup(false);
           c.setCupOnDesk(false);
           cleanCups = Math.min(MAX_CUPS, cleanCups + 1);
@@ -3357,10 +3360,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           machineBusy = 0;
           drawMachine(0);
         }
-        if (phase === "washing") {
-          sinkBusy = 0;
-          drawSink(0);
-        }
+        if (phase === "washing") drawSink(0);
       };
       const finishRun = (rt) => {
         releaseRun(rt);
@@ -3406,8 +3406,8 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
             machineBusy = 2.6;
             rt.run = { phase: "brewing", timer: 0 };
           } else if (phase === "toSink") {
-            c.thoughtBubble.show(t("office.mugs.washing"), null, true);
-            sinkBusy = 2.4;
+            c.thoughtBubble.show(t("office.mugs.washing"), null, "beside");
+            c.setCarryingCup(false);
             rt.run = { phase: "washing", timer: 0 };
           } else {
             c.setCarryingCup(false);
@@ -3447,10 +3447,6 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const returnLaneFree = () => stationFree("sink") && stationFree("tray");
       const updateCoffeeRuns = (dt) => {
         fxClock += dt;
-        if (sinkBusy > 0) {
-          sinkBusy -= dt;
-          drawSink(fxClock);
-        }
         if (machineBusy > 0) {
           machineBusy -= dt;
           drawMachine(fxClock);
@@ -3485,7 +3481,12 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
               }
               break;
             case "washing":
-              if (run.timer >= 2.4) startRunLeg(rt, "toTrayBack");
+              if (run.timer < 2.4) drawSink(run.timer);
+              else {
+                drawSink(0);
+                rt.character.setCarryingCup(true);
+                startRunLeg(rt, "toTrayBack");
+              }
               break;
             case "placing":
               if (run.timer >= 0.6) finishRun(rt);
@@ -3513,6 +3514,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         startRunLeg(rt, "toTray");
       };
       const reducedMotion = floorMotion();
+      const cadence = floorPace(app.ticker, reducedMotion);
       const pace = restPace();
       let elapsed = 0;
       const trace = floorDemoEnabled() ? reportAnimation : null;
@@ -3978,7 +3980,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         if (demoCardsRef.current) {
           return inspectDemoBoard(host, kind, app.shownCards);
         }
-        inspectLiveBoard(host, kind, app.shownCards ?? readTaskLedger() ?? [], () => {
+        inspectLiveBoard(host, kind, readTaskLedger() ?? [], () => {
           const st = useStore.getState();
           const god = st.agents.find((a) => a.isGod);
           if (god) st.select(god.id);
@@ -3987,66 +3989,65 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       });
       charLayer.addChild(boardG);
       const deskNoteG = /* @__PURE__ */ new Map();
-      const clearDeskNotes = () => {
-        for (const g of deskNoteG.values()) {
-          g.parent?.removeChild(g);
-          g.destroy();
-        }
-        deskNoteG.clear();
-      };
-      const drawCork = (ox, header, notes) => {
+      const drawCork = (ox, header, count, primary = count) => {
         boardG.rect(ox, -8, 30, 22).fill(7231033);
         boardG.rect(ox + 1, -7, 28, 3).fill(header);
         boardG.rect(ox + 1, -4, 28, 17).fill(13217923);
-        const n = Math.min(notes.length, 12);
+        const n = Math.min(count, 12);
         for (let i = 0; i < n; i++) {
           const x = ox + 3 + i % 4 * 7;
           const y = -2 + Math.floor(i / 4) * 5;
-          boardG.rect(x, y, 5, 4).fill(NOTE_COLORS[notes[i]] ?? 15920604);
+          boardG.rect(x, y, 5, 4).fill(i < primary ? header : NOTE_COLORS.doing);
           boardG.rect(x + 2, y, 1, 1).fill(4864850);
         }
-        if (notes.length > 12) {
+        if (count > 12) {
           boardG.rect(ox + 22, 8, 5, 4).fill(15261896);
           boardG.rect(ox + 23, 7, 5, 4).fill(15920604);
         }
       };
       let pinCounts;
       const drawTaskBoard = (tasks) => {
-        boardG.clear();
-        clearDeskNotes();
-        const blocked = tasks.filter((t2) => t2.status === "blocked").map(() => "blocked");
-        const todoNotes = tasks.filter((t2) => t2.status === "todo").map(() => "todo");
-        let done = 0;
-        for (const t2 of tasks) {
-          if (t2.status === "done") {
-            done++;
-            continue;
+        for (const g of deskNoteG.values()) g.__count = 0;
+        let blocked = 0, todo = 0, pending = 0, done = 0;
+        for (const card of tasks) {
+          if (card.status === "done") done++;
+          else if (card.status === "blocked") blocked++;
+          else if (card.status === "todo") todo++;
+          else if (card.status === "doing") {
+            const rt = runtimes.get(card.assignee);
+            if (!rt) { pending++; continue; }
+            let g = deskNoteG.get(card.assignee);
+            if (!g) {
+              g = charLayer.addChild(new Graphics());
+              g.eventMode = "none";
+              g.__count = 0;
+              deskNoteG.set(card.assignee, g);
+            }
+            if (g.__count++ === 0) {
+              const shared = rt.character.standing && cafeSpots[rt.noteSeat ?? rt.brk?.spotIdx];
+              const desk = shared?.chair ?? shared?.tile ?? rt.character.getDeskTile();
+              g.position.set(desk.x * tsB - 6, desk.y * tsB - 5);
+              g.zIndex = desk.y * tsB + 1;
+            }
           }
-          if (t2.status !== "doing") continue;
-          const rt = t2.assignee ? runtimes.get(t2.assignee) : void 0;
-          if (!rt) {
-            todoNotes.push("doing");
-            continue;
-          }
-          const shared = rt.character.standing && cafeSpots[rt.noteSeat ?? rt.brk?.spotIdx];
-          const desk = shared?.chair ?? shared?.tile ?? rt.character.getDeskTile();
-          let g = deskNoteG.get(t2.assignee);
-          if (!g) {
-            g = new Graphics();
-            g.eventMode = "none";
-            // Keep the sheet on the left, clear of the mouse and steaming mug.
-            g.position.set(desk.x * tsB - 6, desk.y * tsB - 5);
-            g.zIndex = desk.y * tsB + 1;
-            charLayer.addChild(g);
-            deskNoteG.set(t2.assignee, g);
-          }
-          const idx = g.__count ?? 0;
-          g.__count = idx + 1;
-          if (idx < 3) paintSheet(g, idx * 2, -idx, NOTE_COLORS.todo);
         }
-        pinCounts = { blocked: blocked.length, todo: todoNotes.length, done };
+        for (const [id, g] of deskNoteG) {
+          const n = Math.min(3, g.__count);
+          if (!n) {
+            deskNoteG.delete(id);
+            g.destroy();
+          } else if (n !== g.__painted) {
+            g.clear();
+            for (let i = 0; i < n; i++) paintSheet(g, i * 2, -i, NOTE_COLORS.todo);
+            g.__painted = n;
+          }
+        }
+        if (pinCounts?.blocked === blocked && pinCounts.todo === todo + pending &&
+            pinCounts.primary === todo && pinCounts.done === done) return;
+        pinCounts = { blocked, todo: todo + pending, primary: todo, done };
+        boardG.clear();
         drawCork(0, NOTE_COLORS.blocked, blocked);
-        drawCork(34, NOTE_COLORS.todo, todoNotes);
+        drawCork(34, NOTE_COLORS.todo, todo + pending, todo);
         boardG.rect(68, 6, 14, 4).fill(11570526);
         boardG.rect(68, 10, 14, 4).fill(9072461);
         boardG.rect(69, 14, 2, 2).fill(7231033);
@@ -4076,7 +4077,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       askG.on("pointertap", (ev) => {
         ev.stopPropagation();
         if (demoCardsRef.current) return inspectDemoBoard(host, "questions", app.shownCards);
-        inspectLiveBoard(host, "questions", app.shownCards ?? readTaskLedger() ?? [], () => {
+        inspectLiveBoard(host, "questions", readTaskLedger() ?? [], () => {
           const st = useStore.getState();
           const god = st.agents.find((a) => a.isGod);
           if (god) st.select(god.id);
@@ -4093,9 +4094,12 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       charLayer.addChild(askG, askOutline);
       let askPulse = 0;
       const pulseQuestions = () => {
-        askOutline.alpha = 0.35 + 0.3 * Math.sin(askPulse * 4);
+        askOutline.alpha = attentionAlpha(reducedMotion.matches ? 0 : askPulse);
       };
+      let lastAsk;
       const drawAskBoard = (askCount) => {
+        if (askCount === lastAsk) return;
+        lastAsk = askCount;
         askOutline.visible = askCount > 0;
         pulseQuestions();
         askG.hitArea = new Rectangle(-3, -11, 36, 28);
@@ -4140,7 +4144,21 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         rt.bounds = null;
         repaint(agent.id, rt, name);
       };
+      // Removed residents no longer own a seat, receive clicks or run callbacks.
+      // Only their opacity advances on the existing floor clock.
+      const departures = new Map();
+      function finishDeparture(id) {
+        const c = departures.get(id);
+        if (!c) return;
+        departures.delete(id);
+        c.destroy();
+      }
+      app.finishDepartures = () => {
+        for (const id of departures.keys()) finishDeparture(id);
+      };
+      app.__free = [app.finishDepartures];
       const addCharacter = async (agent, initialRank, report = null) => {
+        finishDeparture(agent.id);
         const charName = lookFor(agent);
         const member = theme.cast.byName[charName] ?? castMemberFor(charName);
         const seatIndex = report ? null : claimSeat(agent);
@@ -4153,7 +4171,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           throw err;
         }
         if (!report) agent = agentById(agent.id);
-        if (mountIdRef.current !== mountId || !agent ||
+        if (mountIdRef.current !== mountId || !app.renderer || !agent ||
           (report && (runtimes.has(agent.id) || reducedMotion.matches || pausedRef.current))) {
           frames.release?.();
           if (seatIndex != null) seatClaims.delete(seatIndex);
@@ -4377,12 +4395,18 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           }
         }
         traffic.forget(rt.character);
-        if (rt.guest || reducedMotion.matches) rt.character.destroy();
-        else {
-          rt.character.hide(0);
-          setTimeout(() => rt.character.destroy(), 700);
-        }
         runtimes.delete(id);
+        const c = rt.character;
+        if (rt.guest || !c.isVisible || reducedMotion.matches || pausedRef.current) {
+          c.destroy();
+          return;
+        }
+        c.sprite.container.eventMode = "none";
+        c.thoughtBubble.hide();
+        c.workGlow.visible = c.deskCup.visible = false;
+        if (c.nameTag) c.nameTag.visible = false;
+        c.hide();
+        departures.set(id, c);
       };
       let officeAsleep = false, previewDesk = null;
       const applyState = (agent, rt, force = false, initialRank = null) => {
@@ -4415,6 +4439,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         if (mode === "busy" && rt.run && ["toSink", "washing", "toTrayBack", "placing"].includes(rt.run.phase)) return;
         const changed = force || rt.mode !== mode || rt.prevStatus !== agent.status || rt.prevAction !== agent.action || rt.prevVerdict !== agent.exit?.verdict || rt.prevCarrying !== agent.carrying || rt.prevPrompt !== agent.lastPrompt;
         if (!changed) return;
+        cadence.wake();
         const wasBusy = rt.mode === "busy";
         const sameMode = rt.mode === mode;
         rt.mode = mode;
@@ -4556,8 +4581,10 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const changeMotion = (event) => {
         if (still === reducedMotion.matches) return;
         still = reducedMotion.matches;
+        pulseQuestions();
         app.ticker.maxFPS = still ? 12 : FLOOR_MAX_FPS;
         if (!still) return;
+        app.finishDepartures();
         if (previewDesk) endDeskPreview();
         social.reset();
         stopGreeting();
@@ -4565,7 +4592,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         reviews.reset(elapsed);
         visits.cancel();
         notes.clear();
-        machineBusy = sinkBusy = 0;
+        machineBusy = 0;
         drawMachine(0);
         drawSink(0);
         for (const [id, rt] of runtimes) {
@@ -4619,6 +4646,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const unsubscribe = useStore.subscribe((s, prev) => {
         if (s.agents !== prev.agents) syncAgents();
         if (s.selectedId !== lastSelected) {
+          cadence.wake();
           lastSelected = s.selectedId;
           const rt = s.selectedId ? runtimes.get(s.selectedId) : void 0;
           if (rt) {
@@ -4641,14 +4669,16 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       // Only substitute data at paint time. Completion signals and meeting
       // updates continue to see the real ledger while the preview is open.
       app.refreshBoards = () => {
-        boardG.hitArea = new Rectangle(0, -8, 82, 24);
         const cards = app.shownCards = notes.project(demoCardsRef.current ?? readTaskLedger() ?? []);
         drawTaskBoard(cards);
-        drawAskBoard(cards.filter(waitsOnHuman).length);
+        let questions = 0;
+        for (const card of cards) if (waitsOnHuman(card) && ++questions === 8) break;
+        drawAskBoard(questions);
       };
       app.resetBoardTrips = () => { notes.clear(); app.refreshBoards(); };
       if (demoCardsRef.current) app.refreshBoards();
       const events = app.floorEvents = bindFloorEvents({
+        wake: cadence.wake,
         api: window.cth, layer: charLayer, Envelope: MessageEnvelope,
         agent: agentById, motion: reducedMotion, paused: () => pausedRef.current || officeAsleep,
         anchor: id => {
@@ -4729,37 +4759,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         offReport?.();
         window.removeEventListener("cth:demo-handoff", previewVisit);
       };
-      const resolveBubbleOverlaps = () => {
-        const items = [];
-        for (const rt of runtimes.values()) {
-          const lay = rt.character.getThoughtLayout();
-          if (lay) items.push({ rt, ...lay });
-        }
-        if (items.length < 2) {
-          for (const it of items) it.rt.character.setThoughtLift(0);
-          return;
-        }
-        items.sort((a, b) => b.y + b.h - (a.y + a.h) || a.x - b.x);
-        const placed = [];
-        const pad = 2;
-        for (const it of items) {
-          let y = it.y;
-          let moved = true, guard = 0;
-          while (moved && guard++ < 12) {
-            moved = false;
-            for (const p of placed) {
-              const overlapX = it.x < p.x + p.w + pad && it.x + it.w + pad > p.x;
-              const overlapY = y < p.y + p.h + pad && y + it.h + pad > p.y;
-              if (overlapX && overlapY) {
-                y = p.y - it.h - pad;
-                moved = true;
-              }
-            }
-          }
-          placed.push({ x: it.x, y, w: it.w, h: it.h });
-          it.rt.character.setThoughtLift(it.y - y);
-        }
-      };
+      const resolveBubbleOverlaps = thoughtPlacement();
       let decor = null;
       const dressForSeason = () => {
         const on = currentSeason() === "halloween";
@@ -4828,16 +4828,27 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         const agent = agentById(rt.character.agentId);
         if (agent && !visits.replying(rt.character)) applyState(agent, rt, true);
       }
+      const delta = app.floorDelta = floorClock();
       const onTick = (ticker) => {
-        const dt = Math.min(0.1, ticker.deltaMS / 1e3);
+        const dt = delta(ticker.elapsedMS, pausedRef.current, reducedMotion.matches) / 1e3;
         // Chromium can update matches before delivering the change event.
         // Settle any in-flight visit before freezing the simulation clock.
         if (still !== reducedMotion.matches) changeMotion();
+        if (departures.size) {
+          for (const [id, c] of departures) {
+            c.advanceFade(dt, still);
+            if (!c.isVisible) finishDeparture(id);
+          }
+        }
         camera.update(dt);
         if (!still) decor?.update(dt);
         for (const { character: c } of runtimes.values()) traffic.trackCharacter(c);
         const zoom = world.scale.x;
+        let active = !!(departures.size || camera.nudgeDuration || events.active || notes.active || social.current);
         for (const rt of runtimes.values()) {
+          const c = rt.character;
+          if (c.state === "walk" || c.chairSteps.length || c.fadeDirection || rt.mode === "busy" ||
+              rt.run || rt.err || rt.reaction || rt.deskPreview) active = true;
           rt.character.setBubbleZoom(zoom);
           rt.character.update(dt, still);
         }
@@ -4859,11 +4870,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
               const a = agentById(rt.character.agentId);
               if (a) applyState(a, rt);
             }
-            if (rt.pendingDeskActivity && elapsed - (rt.deskActivityAt ?? 0) >= DESK_DWELL_S) {
-              rt.deskActivity = rt.pendingDeskActivity;
-              rt.deskActivityAt = elapsed;
-              rt.pendingDeskActivity = undefined;
-            }
+            settleDeskActivity(rt, elapsed);
             if (rt.pendingBubbleText !== undefined && elapsed - (rt.shownBubbleAt ?? 0) >= BUBBLE_HOLD_S) {
               const text = rt.pendingBubbleText, tool = rt.pendingBubbleTool;
               rt.shownBubbleText = text;
@@ -4878,8 +4885,9 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         social.update(elapsed, still || officeAsleep);
         updateGestures(runtimes, elapsed, check ? canGreet : null, still || officeAsleep, trace);
         if (check) nextWaveCheck = elapsed + .2;
-        resolveBubbleOverlaps();
+        resolveBubbleOverlaps(runtimes);
         events.update(dt);
+        cadence.update(dt * 1000, active);
       };
       app.ticker.add(onTick);
       app.ticker.maxFPS = still ? 12 : FLOOR_MAX_FPS;
@@ -4887,35 +4895,31 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         app.ticker,
         () => pendingAdds.size === 0 && runtimes.size === actors.size,
         () => {
-          if (mountIdRef.current === mountId) spotsRef.current?.(floorSpots(readSpot, app.ticker));
+          if (mountIdRef.current === mountId) spotsRef.current?.(floorSpots(readSpot, app.ticker, cadence));
         }
       );
       applyFloorPause([app.ticker, Ticker.system], pausedRef.current);
       drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
-      const resize = new ResizeObserver((entries) => {
-        for (const e of entries) {
-          const { width, height } = e.contentRect;
-          if (width === 0 || height === 0) continue;
-          app.renderer?.resize(width, height);
-          camera.setViewSize(width, height);
-          if (onPage && !camera.manualOverride) {
-            camera.snapToTarget();
-            camera.update(0);
-          }
-          drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
+      watchFloorSize(app, host, 2, (width, height) => {
+        cadence.wake(true);
+        camera.setViewSize(width, height);
+        if (onPage && !camera.manualOverride) {
+          camera.snapToTarget();
+          camera.update(0);
         }
+        drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
       });
-      resize.observe(host);
-      app.__resize = resize;
       initRetriesRef.current = 0;
     };
     init().catch((err) => {
+      dispose();
+      if (appRef.current === app) appRef.current = null;
       if (mountIdRef.current !== mountId) return;
       const plan = planInitFailure(err, initRetriesRef.current);
       if (plan.action === "retry") {
         initRetriesRef.current = plan.attempt;
         console.warn(`[OfficeFloor] could not get a WebGL context (the GPU process may be restarting) — retrying, attempt ${plan.attempt}/${DEFAULT_MAX_INIT_RETRIES}`);
-        setTimeout(() => {
+        retry = setTimeout(() => {
           if (mountIdRef.current === mountId) setGlGeneration((n) => n + 1);
         }, plan.delayMs);
         return;
@@ -4936,39 +4940,9 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
     });
     return () => {
       mountIdRef.current++;
-      const a = appRef.current;
+      clearTimeout(retry);
+      dispose();
       spotsRef.current?.(null);
-      if (a) {
-        a.__glRecovery?.();
-        a.__resize?.disconnect?.();
-        try {
-          a.__unannounce?.();
-        } catch {
-        }
-        try {
-          a.__unsubMotion?.();
-          a.__unsub?.();
-        } catch {
-        }
-        try {
-          a.__unsubAsleep?.();
-        } catch {
-        }
-        try {
-          a.__unsubVisits?.();
-          a.floorEvents?.destroy();
-        } catch {
-        }
-        try {
-          a.__unsubAvatars?.();
-        } catch {
-        }
-        try {
-          a.__unsubSeason?.();
-        } catch {
-        }
-        safeDestroy(a);
-      }
       appRef.current = null;
       try {
         Ticker.system.start();
@@ -4996,24 +4970,6 @@ function hexNum(n) {
 }
 function hex(n) {
   return "#" + n.toString(16).padStart(6, "0");
-}
-function safeDestroy(app) {
-  const canvas = app?.canvas;
-  try {
-    app.ticker?.stop();
-  } catch {
-  }
-  try {
-    app.destroy(true, FLOOR_DESTROY);
-  } catch {
-  }
-  if (canvas) {
-    try {
-      canvas.width = 0;
-      canvas.height = 0;
-    } catch {
-    }
-  }
 }
 export {
   OfficeFloor

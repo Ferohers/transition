@@ -84,19 +84,21 @@ export function createTaskLedgerRefresh(getApi, publish) {
     const api = getApi();
     if (!api?.hiveTasks) return Promise.resolve();
     pending = (async () => {
+      let attempts = 0;
       do {
+        if (++attempts > 2) await new Promise(resolve => setTimeout(resolve, 100));
         invalidated = false;
         try {
-          const delta = !api.isWeb && typeof api.hiveTasksSince === 'function'
+          const delta = typeof api.hiveTasksSince === 'function'
             ? await api.hiveTasksSince(stamp).catch(() => null) : null;
           if (delta && typeof delta.stamp === 'string') {
-            if ('tasks' in delta && !invalidated) {
+            if ((Array.isArray(delta.tasks) || Array.isArray(delta.tasks?.tasks)) && !invalidated) {
               stamp = delta.stamp;
               previous = '';
               publish(delta.tasks);
             }
-          } else {
-            const snapshot = await api.hiveTasks({ fresh });
+          } else if (!api.isWeb || !api.hiveTasksSince || delta) {
+            const snapshot = Array.isArray(delta?.tasks) ? delta : await api.hiveTasks({ fresh });
             if (!invalidated && Array.isArray(snapshot?.tasks)) {
               const next = JSON.stringify(snapshot);
               if (next !== previous) {

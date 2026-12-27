@@ -1,3 +1,5 @@
+import { seatEase } from './office-motion.js';
+
 // Display only. The ledger remains authoritative even during a walk.
 // One assignment can use a character's arrival callback at a time.
 export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw, sharedSeat, finishingCoffee }) {
@@ -116,6 +118,7 @@ export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw
     start,
     has: actor => !!active(actor),
     isDemo: actor => !!active(actor)?.demo,
+    get active() { return trips.size > 0; },
     hasDemo: () => [...trips.values()].some(trip => trip.demo),
     update(dt) { for (const trip of trips.values()) advance(trip, dt); },
     cancel(actor, resume = true) {
@@ -201,7 +204,7 @@ export function paintTaskNote(g, person, trip, board, counts, colors) {
   const offset = person.carryOffset();
   const handX = p.x + Math.sign(offset.x) * 9;
   const handY = p.y + offset.y - Number(person.foot === 1);
-  const t = phase === 'take' ? 1 - age / 0.55 : phase === 'file' ? age / 0.7 : 0;
+  const t = phase === 'take' ? 1 - seatEase(age / .55) : phase === 'file' ? seatEase(age / .7) : 0;
   const x = Math.round(handX + ((filing ? trayX : pinX) - handX) * t);
   const y = Math.round(handY + ((filing ? trayY : pinY) - handY) * t - 7 * Math.sin(Math.PI * t));
   paintSheet(g, x, y, colors[source], filing);

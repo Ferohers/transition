@@ -752,7 +752,7 @@ async fn sync_pty_socket(
             return Ok(());
         }
     }
-    let tail = match &snapshot.exit {
+    let tail: &str = match &snapshot.exit {
         Some(PtyEvent::Exit { tail, .. }) => tail,
         _ => &snapshot.tail,
     };

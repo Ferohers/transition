@@ -368,17 +368,30 @@ async fn config_update(
     State(state): State<AppState>,
     Json(mut patch): Json<serde_json::Value>,
 ) -> Result<Json<HarnessConfig>, (StatusCode, Json<serde_json::Value>)> {
+    // The config mutex serializes these preferences. An exclusive maintenance
+    // request would make concurrent roster reads fail even while it waits.
+    let preference_only = patch.as_object().is_some_and(|p| {
+        p.len() == 1 && (p.contains_key("registeredRepos") || p.contains_key("officeTheme"))
+    });
+    let conflict = |error: String| (StatusCode::CONFLICT, Json(serde_json::json!({"ok":false, "error":error})));
+    let publish = |cfg| {
+        let cfg = with_merged_context_trigger(cfg);
+        if let Ok(val) = serde_json::to_value(&cfg) {
+            state.emit("config:changed", val);
+        }
+        Json(cfg)
+    };
+    if preference_only {
+        let _guard = state.maintenance.read().await;
+        return state.config.lock().update(patch).map(publish).map_err(|e| conflict(e.to_string()));
+    }
+    let _guard = state.maintenance.write().await;
     if state.mounted_home.is_some()
         && let Some(raw) = patch.get("harnessHome").and_then(serde_json::Value::as_str)
     {
         let path = state
             .mounted_floor_path(&md_core::config::expand_tilde(raw))
-            .map_err(|error| {
-                (
-                    StatusCode::CONFLICT,
-                    Json(serde_json::json!({ "ok": false, "error": error })),
-                )
-            })?;
+            .map_err(conflict)?;
         patch["harnessHome"] = serde_json::json!(path);
     }
     let mut entering = None;
@@ -386,9 +399,7 @@ async fn config_update(
         let current = state.harness_home();
         let requested = value.as_str().map(md_core::config::expand_tilde);
         if current.is_some() && current != requested {
-            return Err((StatusCode::CONFLICT, Json(serde_json::json!({
-                "ok":false,"error":"Use floor/switch to change the active workspace"
-            }))));
+            return Err(conflict("Use floor/switch to change the active workspace".into()));
         }
         if current.is_none() && let Some(home) = requested {
             let dir = crate::floor_store::directory(&state.data_dir, Some(&home))
@@ -398,58 +409,40 @@ async fn config_update(
             entering = Some((db, crate::floor_store::history(&dir)));
         }
     }
-    let god_model_or_provider_changed = patch
-        .as_object()
-        .is_some_and(|obj| obj.contains_key("godModel") || obj.contains_key("godProvider"));
-    let shortcuts_changed = patch
-        .as_object()
-        .is_some_and(|obj| obj.contains_key(crate::temp_shortcuts::CONFIG_KEY) || obj.contains_key(crate::browser_manage::PERSISTENT_CONFIG_KEY));
-    let next = {
-        let mut store = state.config.lock();
-        store.update(patch)
-    };
-    match next {
-        Ok(cfg) => {
-            let changed = entering.is_some();
-            if let Some((db, history)) = entering {
-                state.delivery.clear_all();
-                *state.db.lock() = db;
-                *state.workers_history.lock() = history;
-            }
-            state.sync_hive_home();
-            if changed {
-                state.delivery.recover_and_notify_all(&state);
-            }
-            state.sync_config_runtime(&cfg);
-            if god_model_or_provider_changed {
-                state.clear_quota_pause_for("god");
-                let god_model_val = cfg
-                    .extra
-                    .get("godModel")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| serde_json::Value::String(s.to_string()));
-                let _ = state.hive.lock().patch_agent_field("god", "model", god_model_val);
-                if let Some(home) = state.harness_home() {
-                    crate::opencode_delivery::clear_saved_opencode_sessions(
-                        &home.join("hive/agents/god"),
-                    );
-                }
-                crate::hive_bootstrap::sync_fleet_json(&state);
-            }
-            state.fleet_sync.notify_dirty(&state, god_model_or_provider_changed || shortcuts_changed);
-            let cfg = with_merged_context_trigger(cfg);
-            if let Ok(val) = serde_json::to_value(&cfg) {
-                state.emit("config:changed", val);
-            }
-            Ok(Json(cfg))
-        }
-        Err(e) => Err((
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-        )),
+    let has = |key: &str| patch.get(key).is_some();
+    let god_model_or_provider_changed = has("godModel") || has("godProvider");
+    let shortcuts_changed = has(crate::temp_shortcuts::CONFIG_KEY) || has(crate::browser_manage::PERSISTENT_CONFIG_KEY);
+    let cfg = state.config.lock().update(patch).map_err(|e| conflict(e.to_string()))?;
+    let changed = entering.is_some();
+    if let Some((db, history)) = entering {
+        state.delivery.clear_all();
+        *state.db.lock() = db;
+        *state.workers_history.lock() = history;
     }
+    state.sync_hive_home();
+    if changed {
+        state.delivery.recover_and_notify_all(&state);
+    }
+    state.sync_config_runtime(&cfg);
+    if god_model_or_provider_changed {
+        state.clear_quota_pause_for("god");
+        let god_model_val = cfg
+            .extra
+            .get("godModel")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| serde_json::Value::String(s.to_string()));
+        let _ = state.hive.lock().patch_agent_field("god", "model", god_model_val);
+        if let Some(home) = state.harness_home() {
+            crate::opencode_delivery::clear_saved_opencode_sessions(
+                &home.join("hive/agents/god"),
+            );
+        }
+        crate::hive_bootstrap::sync_fleet_json(&state);
+    }
+    state.fleet_sync.notify_dirty(&state, god_model_or_provider_changed || shortcuts_changed);
+    Ok(publish(cfg))
 }
 
 async fn config_ensure_home(

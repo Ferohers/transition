@@ -1,3 +1,9 @@
+// Filter only the displayed caption, before measuring or truncating it.
+export function bubbleText(text) {
+  return text.replace(/[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}][\uFE0E\uFE0F\u200D\u{E0020}-\u{E007F}]*/gu, '')
+    .replace(/ {2,}/g, ' ').trim();
+}
+
 // Pixi's wrapper measures each word separately. Most speech fits on one
 // line, so let the label measure it once, using the actual font and glyphs.
 export function fitBubbleText(label, text, speech) {
@@ -290,5 +296,96 @@ export function stationFront(order, later, hit) {
       for (const j of later[i]) visible[j] = true;
     }
     return visible;
+  };
+}
+
+// Pixi's canvas getter dereferences renderer, which is assigned only after
+// async init. An early unmount must leave the late completion free to dispose.
+export function floorDisposer(app, options) {
+  let disposed = false;
+  return () => {
+    if (disposed || !app.renderer) return;
+    disposed = true;
+    let canvas;
+    const release = fn => {
+      try { fn?.(); } catch { /* A lost context must not strand other owners. */ }
+    };
+    release(() => { canvas = app.canvas; });
+    release(() => app.ticker?.stop());
+    release(app.__glRecovery);
+    release(() => app.__resize?.disconnect());
+    release(app.__unannounce);
+    release(app.__unsubMotion);
+    release(app.__unsub);
+    release(app.__unsubAsleep);
+    release(app.__unsubVisits);
+    release(() => app.floorEvents?.destroy());
+    release(app.__unsubAvatars);
+    release(app.__unsubSeason);
+    release(app.__disposeHiveBubbles);
+    for (const free of app.__free ?? []) release(free);
+    release(() => app.destroy(true, options));
+    if (canvas) release(() => { canvas.width = canvas.height = 0; });
+  };
+}
+
+// Limit extra density to a 16 MiB RGBA surface. Keep the existing quality
+// through 2x and use half steps above it to avoid churn during resizing.
+export function floorResolution(w, h, min, dpr = window.devicePixelRatio || 1) {
+  const limit = Math.max(2, Math.floor(4096 / Math.sqrt(w * h)) / 2);
+  return Math.min(limit, Math.max(min, dpr));
+}
+
+export function watchFloorSize(app, host, min, changed) {
+  let dpr, nextCheck = 0;
+  const resize = ({ width, height }) => {
+    if (!width || !height || !app.renderer) return;
+    dpr = window.devicePixelRatio || 1;
+    app.renderer.resize(width, height, floorResolution(width, height, min, dpr));
+    changed(width, height);
+  };
+  app.__resize = new ResizeObserver(entries => resize(entries[0].contentRect));
+  app.__resize.observe(host);
+  // A display swap can change DPR without a resize or a media query event.
+  // Sample only on the existing scene ticker, which stops with the floor.
+  app.ticker.add(ticker => {
+    if (!ticker.started || ticker.lastTime < nextCheck) return;
+    nextCheck = ticker.lastTime + 250;
+    if ((window.devicePixelRatio || 1) !== dpr) resize({ width: host.clientWidth, height: host.clientHeight });
+  });
+}
+
+// The character returns the same rectangle until its unlifted bounds change.
+export function thoughtPlacement() {
+  const items = [];
+  return runtimes => {
+    let count = 0, changed = false;
+    for (const rt of runtimes.values()) {
+      const rect = rt.character.getThoughtLayout();
+      if (rect) count++;
+      if (rt.thoughtRect !== rect) {
+        rt.thoughtRect = rect;
+        changed = true;
+      }
+    }
+    if (!changed && count === items.length) return;
+    items.length = 0;
+    for (const rt of runtimes.values()) if (rt.thoughtRect) items.push(rt);
+    items.sort(({thoughtRect: a}, {thoughtRect: b}) => b.y + b.h - (a.y + a.h) || a.x - b.x);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i].thoughtRect;
+      let y = it.y;
+      for (let pass = 0; pass < i; pass++) {
+        const before = y;
+        for (let j = 0; j < i; j++) {
+          const p = items[j].thoughtRect;
+          if (it.x < p.x + p.w + 2 && it.x + it.w + 2 > p.x &&
+              y < p.top + p.h + 2 && y + it.h + 2 > p.top) y = p.top - it.h - 2;
+        }
+        if (y === before) break;
+      }
+      it.top = y;
+      items[i].character.setThoughtLift(it.y - y);
+    }
   };
 }

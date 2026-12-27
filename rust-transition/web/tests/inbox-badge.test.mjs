@@ -155,3 +155,37 @@ test('native task refresh reuses the last stamp and falls back to a complete sna
   assert.deepEqual(stamps, ['', 's1', 's1', '']);
   assert.deepEqual(applied, [[{ id: 'first' }], { tasks: [{ id: 'second' }] }]);
 });
+
+test('web task revisions skip unchanged reads and survive a failed read or a new floor', async () => {
+  const requests = [], applied = [];
+  const replies = [{stamp:'a',tasks:[{id:'one'}]}, {stamp:'a'}, null, {stamp:'b',tasks:[]}];
+  const api = {
+    isWeb: true,
+    hiveTasksSince: async stamp => { requests.push(stamp); return replies.shift(); },
+    hiveTasks: () => assert.fail('unexpected full read'),
+  };
+  const refresh = createTaskLedgerRefresh(() => api, next => applied.push(next));
+  for (let i = 0; i < 4; i++) await refresh(true);
+  assert.deepEqual(requests, ['', 'a', 'a', 'a']);
+  assert.deepEqual(applied, [[{id:'one'}], []]);
+});
+
+test('task refresh yields during an event storm without accepting superseded stamps', async () => {
+  const stamps = [], applied = [];
+  const api = {
+    isWeb: true, hiveTasks: () => assert.fail(),
+    hiveTasksSince: async stamp => {
+      stamps.push(stamp);
+      await Promise.resolve();
+      if (stamps.length < 4) refresh(true);
+      return { stamp: String(stamps.length), tasks: [stamps.length] };
+    },
+  };
+  const refresh = createTaskLedgerRefresh(() => api, next => applied.push(next));
+  const pending = refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stamps.length, 2);
+  await pending;
+  assert.deepEqual(stamps, ['', '', '', '']);
+  assert.deepEqual(applied, [[4]]);
+});

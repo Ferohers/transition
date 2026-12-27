@@ -40,7 +40,11 @@ function openBoardDialog(host, kind, cards, { sample = false, onOpenFull = null 
     return c.status === kind;
   });
   if (!sample && kind === 'done') {
-    rows.sort((a, b) => (b.completedAt ?? b.updatedAt ?? 0) - (a.completedAt ?? a.updatedAt ?? 0));
+    const completed = card => {
+      const stamp = card.doneAt ?? card.completedAt ?? card.updatedAt;
+      return Number.isFinite(Number(stamp)) ? Number(stamp) : Date.parse(stamp) || 0;
+    };
+    rows.sort((a, b) => completed(b) - completed(a));
   }
   const heading = { blocked: 'Blocked', todo: 'To do', done: 'Completed', questions: 'Open questions' }[kind];
   const emptyText = {
@@ -76,15 +80,25 @@ function openBoardDialog(host, kind, cards, { sample = false, onOpenFull = null 
   add(dialog, 'small', sample ? 'Sample data · Read only' : 'Live board');
   if (rows.length) {
     const list = add(dialog, 'ul');
-    for (const card of rows) {
-      const label = !sample && card.id && !String(card.title || '').startsWith(card.id)
-        ? `${card.id} · ${card.title}`
-        : card.title;
-      const item = add(list, 'li', label);
-      const question = openQuestion(card);
-      if (questions && question) add(item, 'p', question.q);
-      else if (!sample && kind === 'todo' && card.status === 'doing') add(item, 'p', 'In progress');
-    }
+    let next = 0;
+    const more = rows.length > 100 ? add(dialog, 'button', 'Show more') : null;
+    const appendPage = () => {
+      const end = Math.min(rows.length, next + 100);
+      for (; next < end; next++) {
+        const card = rows[next];
+        const label = !sample && card.id && !String(card.title || '').startsWith(card.id)
+          ? `${card.id} · ${card.title}`
+          : card.title;
+        const item = add(list, 'li', label);
+        item.dir = 'auto';
+        const question = questions && openQuestion(card);
+        if (question) add(item, 'p', question.q).dir = 'auto';
+        else if (!sample && kind === 'todo' && card.status === 'doing') add(item, 'p', 'In progress');
+      }
+      if (next === rows.length) more?.remove();
+    };
+    if (more) more.onclick = appendPage;
+    appendPage();
   } else {
     const empty = add(dialog, 'p', emptyText);
     empty.className = 'board-empty';

@@ -1,6 +1,6 @@
 import { socialFrame, toastLift } from './office-social.js';
-import { deskBeat, workMotion } from './office-gestures.js';
-import { leaveDesk } from './office-motion.js';
+import { deskBeat, idlePose, workMotion } from './office-gestures.js';
+import { leaveDesk, settleDeskActivity } from './office-motion.js';
 
 // Starhike has one 32px cell per facing and stance. Sample that resident's
 // recolored sleeves and shoes once, keeping the chair, face and feet anchored.
@@ -84,6 +84,7 @@ export function crewPose(p, now, still, passing) {
     return p.foot || (passing ? 3 : 0);
   }
   if (p.deskPreview && now >= p.previewUntil) p.deskPreview = null;
+  settleDeskActivity(p, now);
   const activity = p.deskPreview || (p.demoWork ? 'type' : p.deskActivity || 'idle');
   if (p.reaction && p.offDuty && activity === 'idle' && !p.demoTask && !p.deskPreview &&
       !p.finishing && !(now < p.mailUntil || now < p.finishUntil)) {
@@ -103,7 +104,8 @@ export function crewPose(p, now, still, passing) {
   if (activity === 'idle' && p.lastDeskActivity === 'idle' && !p.finishing &&
       !(now < p.mailUntil || now < p.finishUntil)) {
     p.panel = undefined;
-    return 0;
+    return p.offDuty && p.status === 'idle' && !p.reaction && !p.cup &&
+      idlePose(now, p.poseSeed) === 'stretch' ? crewCells.relax : 0;
   }
   const motion = workMotion(p, now, activity);
   if (motion === 'finish') return crewCells.relax;

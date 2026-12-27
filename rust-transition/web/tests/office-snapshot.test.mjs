@@ -98,3 +98,23 @@ test('empty connected floors reuse background reads but explicit reads and event
   await snapshot.background();
   assert.equal(reads, 9, 'a failed refresh retries at the next tick');
 });
+
+test('a burst yields after two reads and only publishes the final revision', async () => {
+  let reads = 0;
+  const seen = [];
+  const snapshot = createOfficeSnapshot(() => {
+    if (++reads < 4) snapshot.invalidate();
+    return reads;
+  }, { maxAge: 20000 });
+  const stop = snapshot.watch(value => seen.push(value));
+  try {
+    const pending = snapshot.get();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 2);
+    assert.deepEqual(seen, []);
+    assert.equal(await pending, 4);
+    assert.deepEqual(seen, [4]);
+  } finally {
+    stop();
+  }
+});

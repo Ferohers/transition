@@ -132,11 +132,18 @@ export function floorActivityLabel(status, action, translate, statusLabel) {
 // Add Agent stores the working folder name as the default project label.
 export function sidebarProjectLabel(agent, officeHome) {
   const label = (agent.project ?? '').trim();
-  if (!label || !agent.cwd || !officeHome) return label;
+  if (!label || !agent.cwd) return label;
 
   const normalizedPath = (value) => value.replaceAll('\\', '/').replace(/\/+$/, '');
-  const managedRoot = normalizedPath(officeHome) + '/hive/projects/agents/';
   const cwd = normalizedPath(agent.cwd);
+  // A mounted home may have a different prefix. Older automatic folders
+  // sit directly under projects. Require the generated ID and folder to agree.
+  const generated = label === agent.id && /-[a-z0-9]{8}$/.test(label);
+  if (generated && cwd.endsWith('/hive/projects/agents/' + label)) return '';
+  if (!officeHome) return label;
+  const projects = normalizedPath(officeHome) + '/hive/projects/';
+  if (generated && cwd === projects + label) return '';
+  const managedRoot = projects + 'agents/';
   if (!cwd.startsWith(managedRoot)) return label;
 
   const [folder] = cwd.slice(managedRoot.length).split('/');

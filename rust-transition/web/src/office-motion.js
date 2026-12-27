@@ -26,6 +26,15 @@ export function deskMotion(desk, now, activity, seed, finishing = false) {
   return phase >= focus && phase < focus + 5 + seed % 3 ? 'focus' : '';
 }
 
+// A change of plan can reverse a seat step halfway through the slide.
+export function chairContact(step) {
+  const t = Math.min(1, step.t / step.ms);
+  return step.start + (Number(step.sit) - step.start) * t;
+}
+
+// A blocked resident and the question board must never blink out.
+export const attentionAlpha = seconds => .85 + .15 * Math.cos(seconds * 2.4);
+
 export function seatEase(k) {
   return k * k * (3 - 2 * k);
 }
@@ -40,14 +49,20 @@ const WALK_ACCEL = 150;
 const WALK_DECEL = 180;
 const START_SPEED_FRACTION = 0.55;
 
+export function advanceFeet(p, distance) {
+  p.stride = ((p.stride || 0) + distance) % WALK_STRIDE_PX;
+  // Fractional steps can land a few ulps short of a contact frame.
+  const phase = Math.floor(p.stride * 4 / WALK_STRIDE_PX + 1e-9) % 4;
+  p.foot = phase === 3 ? 2 : phase & 1;
+}
+
 export function travelPose(p, dir, distance, dx, dy, nextX, nextY, last) {
   const left = Math.max(Math.abs(dx), Math.abs(dy));
   const lead = last && left < 8 ? (1 - left / 8) ** 2 : 0;
   p.leadX = lead ? dx * lead : 0;
   p.leadY = lead ? dy * lead : 0;
-  p.stride = last && left < 2 ? 0 : ((p.stride || 0) + distance) % WALK_STRIDE_PX;
-  const q = WALK_STRIDE_PX / 4;
-  p.foot = p.stride < q || p.stride >= q * 2 && p.stride < q * 3 ? 0 : p.stride < q * 2 ? 1 : 2;
+  if (last && left < 2) p.stride = p.foot = 0;
+  else advanceFeet(p, distance);
   if (!last && left <= 2) {
     if ((dir === 'up' || dir === 'down') && nextX && !nextY) return nextX > 0 ? 'right' : 'left';
     if ((dir === 'left' || dir === 'right') && nextY && !nextX) return nextY > 0 ? 'down' : 'up';
@@ -82,6 +97,11 @@ export function segmentDirection(fallback, segDx, segDy, moveDx, moveDy) {
   const dx = Math.abs(segDx) > 0.01 || Math.abs(segDy) > 0.01 ? segDx : moveDx;
   const dy = Math.abs(segDx) > 0.01 || Math.abs(segDy) > 0.01 ? segDy : moveDy;
   if (dx === 0 && dy === 0) return fallback;
+  // On a diagonal, keep a valid incoming facing until one axis wins.
+  if (Math.abs(Math.abs(dx) - Math.abs(dy)) < .01) {
+    if (dx && fallback === (dx > 0 ? 'right' : 'left')) return fallback;
+    if (dy && fallback === (dy > 0 ? 'down' : 'up')) return fallback;
+  }
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
 }
 
@@ -102,10 +122,18 @@ export function smoothFloorMode(rt, rawMode, now, immediate = false) {
   return rawMode;
 }
 
+export function settleDeskActivity(rt, now) {
+  if (rt.pendingDeskActivity && now - rt.deskActivityAt >= DESK_DWELL_S) {
+    rt.deskActivity = rt.pendingDeskActivity;
+    rt.deskActivityAt = now;
+    rt.pendingDeskActivity = undefined;
+  }
+}
+
 export function smoothDeskActivity(rt, nextActivity, now, immediate = false) {
   if (immediate || !rt.deskActivity || nextActivity === rt.deskActivity ||
       rt.deskActivity === 'idle' || nextActivity === 'idle') {
-    rt.deskActivityAt = now;
+    if (immediate || nextActivity !== rt.deskActivity) rt.deskActivityAt = now;
     rt.pendingDeskActivity = undefined;
     return nextActivity;
   }
@@ -144,4 +172,44 @@ export function clearThoughtHold(rt) {
   rt.shownBubbleTool = undefined;
   rt.pendingBubbleText = undefined;
   rt.pendingBubbleTool = undefined;
+}
+
+// Both themes use the Pixi ticker's raw milliseconds. Recover a short stall
+// gradually, never replay a suspension or advance on a paused redraw.
+export function floorClock() {
+  let pending = 0;
+  return (ms, paused = false, still = false) => {
+    if (paused || still || !(ms > 0 && ms <= 250)) pending = 0;
+    if (paused || !(ms > 0 && ms <= 250)) return 0;
+    const dt = Math.min(100, ms + Math.min(pending, 16));
+    pending = still ? 0 : Math.min(100, pending + ms - dt);
+    return dt;
+  };
+}
+
+// Quiet scenes still need the simulation for visits, timed notes and speech.
+// Borrow the existing post-render callback to check the direct-input budget.
+export function floorPace(ticker, motion) {
+  let hold = 600, fast = 0, cost = Infinity;
+  function apply() {
+    if (!ticker.started || !ticker.maxFPS) return;
+    const fps = motion.matches ? 12 : fast && cost < 12 ? 60 : hold ? 30 : 15;
+    if (ticker.maxFPS !== fps) ticker.maxFPS = fps;
+  }
+  return {
+    painted(ms) {
+      cost = ms;
+      if (ms >= 12) fast = 0;
+    },
+    wake(direct = false) {
+      hold = 600;
+      if (direct && !motion.matches) fast = 200;
+      apply();
+    },
+    update(ms, active) {
+      hold = active ? 600 : Math.max(0, hold - ms);
+      fast = Math.max(0, fast - ms);
+      apply();
+    },
+  };
 }

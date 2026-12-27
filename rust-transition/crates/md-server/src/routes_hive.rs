@@ -173,12 +173,22 @@ async fn hive_board(State(state): State<AppState>) -> Json<Value> {
     .await
 }
 
-async fn hive_tasks(State(state): State<AppState>) -> Json<Value> {
-    crate::error::run_blocking_json(move || {
+#[derive(Deserialize)]
+struct TaskQuery {
+    since: Option<String>,
+}
+
+async fn hive_tasks(
+    State(state): State<AppState>,
+    Query(q): Query<TaskQuery>,
+) -> Result<Json<Value>, crate::error::ApiError> {
+    tokio::task::spawn_blocking(move || {
         state.sync_hive_home();
-        Json(state.hive.lock().tasks())
+        state.hive.lock().browser_tasks(q.since.as_deref()).map(Json)
     })
     .await
+    .map_err(|e| crate::error::ApiError::internal("join_error", e.to_string()))?
+    .ok_or_else(|| crate::error::ApiError::internal("task_read", "Task ledger unavailable"))
 }
 
 async fn hive_tasks_archive(State(state): State<AppState>) -> Json<Value> {

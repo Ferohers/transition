@@ -1061,7 +1061,7 @@ body:has([data-compact-office]) {
 
 /* Keep the visible label inside the floor even when a walker reaches a wall. */
 .cth-home .fa .tag {
-  --plate: color-mix(in srgb, var(--p) 65%, var(--cth-lemon-light));
+  --plate: var(--p);
   --edge: var(--i7);
   --center: clamp(calc(4px - var(--tag-center)), -50%, calc(var(--fb-w) - var(--tag-center) - 100% - 4px));
   position: absolute;
@@ -1125,15 +1125,7 @@ body:has([data-compact-office]) {
 }
 
 .cth-home .fa[data-plate="brass"] .tag {
-  --edge: #382c38;
-  --stud: linear-gradient(#78472d, #78472d);
   top: calc(100% - 4px);
-  padding-inline: 8px;
-  color: #352025;
-  font: 650 10px/13px var(--cth-font-ui);
-  background: var(--stud) left 3px center / 2px 2px no-repeat,
-    var(--stud) right 3px center / 2px 2px no-repeat,
-    linear-gradient(#ffe4a8 1px, #f4c16d 1px calc(100% - 1px), #c78b4d 0);
 }
 
 .cth-home .fa .tag:hover { filter: brightness(1.06); }

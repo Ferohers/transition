@@ -1681,26 +1681,26 @@ const office$5 = {
     finished: "Erledigt! {{title}}",
     report: "Aufgabe erledigt!",
     thanks: "Danke für deinen Einsatz!",
-    raise: [["Kann ich mehr bekommen?", "Mehr Meetings? Klar!"]],
+    raise: [["Ist meine Gehaltserhöhung drin?", "Schnell, mach einen Screenshot!"]],
     meeting: [
-      ["Unser neuer Kollege?", "Das ist mein Mantel."],
-      ["Ging das nicht per Mail?", "Doch. Keiner hat sie gelesen."],
+      ["Das Meeting ist abgesagt.", "Eine Folge oder die ganze Serie?"],
+      ["Warum die Schweigeminute?", "Wir haben eine Stunde verloren."],
       ["Kurzes Stand-up?", "Wir sitzen doch gerade erst."],
       ["Noch etwas?", "Das nächste Treffen absagen?"],
-      ["Wie groß ist das Budget?", "Leg den Stift zurück."],
-      ["Seht ihr meinen Bildschirm?", "Ja. Schließ die Jobbörse."],
+      ["Was läuft jetzt automatisch?", "Die Entschuldigung fürs Warten."],
+      ["Wie viel Zeit sparen wir?", "Hast du eine Stunde?"],
       ["Wem gehört die Tabelle?", "Wir gehören jetzt ihr."],
       ["Unser Fünfjahresplan?", "Den HDMI-Adapter finden."]
     ],
     cafe: [
-      ["Deine dritte Tasse?", "Gleiche Tasse. Dritte Füllung."],
+      ["Ist der Kaffee frisch?", "Er kennt noch das alte Logo."],
       ["Wie stark ist er?", "Er rührt sich selbst um."],
       ["Noch Kekse da?", "Zählen Krümel?"]
     ]
   },
   mugs: {
     empty: "keine sauberen Tassen mehr…",
-    brewing: "koche frischen Kaffee ☕",
+    brewing: "koche frischen Kaffee",
     washing: "spüle die Tasse"
   },
   activity: {

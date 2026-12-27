@@ -1,11 +1,11 @@
-// Read-only outside the loopback preview. The isolated demo needs at least
-// two idle residents and one off-duty pair on the bridge.
+// Start with an empty disposable Office. Never launch a real terminal.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
 const base = new URL(process.env.OFFICE_SMOKE_URL);
-assert.equal(base.hostname, '127.0.0.1');
-const browser = await chromium.launch({
+const cwd = process.env.OFFICE_SMOKE_WORKSPACE;
+assert.ok(base.hostname === '127.0.0.1' && cwd);
+const browser = process.env.OFFICE_SMOKE_ENGINE === 'webkit' ? await webkit.launch() : await chromium.launch({
   executablePath: process.env.OFFICE_SMOKE_CHROMIUM || undefined,
   args: ['--disable-gpu','--disable-webgl']
 });
@@ -14,6 +14,11 @@ async function testFloor(theme) {
   const page = await browser.newPage({ viewport:{ width:1200,height:800 }, reducedMotion:'no-preference' });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() !== 'GET' && /^\/api\/v1\/(pty\/spawn|hive\/tasks|queues)(\/|$)/.test(path))
+      errors.push(r.method() + ' ' + path);
+  });
   try {
     await page.addInitScript(() => {
       window.playback = [];
@@ -24,9 +29,14 @@ async function testFloor(theme) {
     await page.goto(new URL('?floorDemo=1&demoFloor='+theme, base).href);
     const picker = page.getByLabel('Preview scene');
     await picker.waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length >= 8);
     const crowd = page.locator('.floor-demo .crowd');
     for (const large of [false, true]) {
-      if (large) await crowd.click();
+      if (large) {
+        await crowd.click();
+        await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor();
+        assert.equal(await page.locator('[data-home-tag]').count(), 8, 'Preview guests must not become message targets');
+      }
       for (const kind of ['toast', 'laugh', 'review']) {
         await page.evaluate(() => { window.playback.length = 0; });
         await picker.selectOption(kind);
@@ -35,8 +45,8 @@ async function testFloor(theme) {
         const events = await page.evaluate(() => window.playback);
         const actions = events.filter(e => e.preview && e.kind === kind);
         const start = actions.find(e => e.phase === 'started');
-        console.log(theme,large ? 'crowd' : 'regular',kind,JSON.stringify(events));
-        assert.equal(actions.at(-1)?.phase, 'completed');
+        console.log(theme, large ? 'crowd' : 'regular', kind, actions.at(-1)?.phase);
+        assert.equal(actions.at(-1)?.phase, 'completed', JSON.stringify(actions));
         assert.ok(start && new Set(start.actors).size >= 2);
         const poses = name => events.filter(e => e.phase === 'pose' && e.kind === name &&
           e.time >= start.time && start.actors.includes(e.actors[0]));
@@ -58,6 +68,9 @@ async function testFloor(theme) {
     await page.getByRole('button',{name:'Reduce motion'}).click();
     await page.waitForFunction(() => window.playback.some(e => e.kind === 'laugh' && e.phase === 'cancelled'));
     assert.ok(await picker.isDisabled());
+    await page.getByRole('button',{name:'Reduce motion'}).click();
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Preview scene"]').disabled);
+    assert.equal(await page.evaluate(() => window.playback.filter(e => e.preview && e.kind === 'laugh').at(-1).phase), 'cancelled');
     assert.deepEqual(errors, []);
     console.log(theme, 'motion interruption passed');
   } finally {
@@ -66,6 +79,22 @@ async function testFloor(theme) {
 }
 
 try {
+  const setup = await browser.newPage();
+  const api = async (method, path, data) => {
+    const response = await setup.request.fetch(new URL('/api/v1/' + path, base).href, {method, data});
+    assert.ok(response.ok(), path);
+    return response.json();
+  };
+  assert.ok(!(await api('GET','config')).onboardingComplete);
+  assert.equal((await api('GET','roster'))?.agents?.length ?? 0, 0);
+  await api('PATCH','config', { harnessHome: cwd, onboardingComplete: true });
+  const agents = Array.from({length: 8}, (_, i) => {
+    const id = i ? 'agent-' + i : 'god';
+    return { id, name: id, isGod: !i, cwd, provider:'opencode', command:'opencode',
+      ptyId:'pty-' + id, status:'sleeping', sleeping:true, manualWakeOnly:true };
+  });
+  await api('PUT','roster', { agents, selectedId:'god', archived:[], restorable:[] });
+  await setup.close();
   const results = await Promise.allSettled(['office','starhike'].map(testFloor));
   for (const r of results) if (r.status === 'rejected') throw r.reason;
 } finally {

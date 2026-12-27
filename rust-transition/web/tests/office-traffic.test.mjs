@@ -235,6 +235,19 @@ test('every office and brooklyn99 spawn and errand point is reachable, unique, a
     assert.ok(ent && isWalkable(ent.x, ent.y), `${themeName} entrance walkable`);
     const open = reachable(ent);
     const block = source.slice(source.indexOf(`const ${themeName} =`), source.indexOf(endMarker));
+    const fixtures = [...block.matchAll(/kind: "(water|bin)".*?fx: \{ x: (\d+), y: (\d+)/g)];
+    assert.equal(fixtures.length, themeName === 'OFFICE_THEME' ? 5 : 6);
+    for (const [, kind, x, y] of fixtures) {
+      const tile = gidAt('furniture-below', +x, +y);
+      assert.ok(kind === 'bin' ? tile === 297 : [468, 470, 471, 472].includes(tile),
+        `${themeName} missing ${kind} target at ${x},${y}`);
+    }
+    for (const [i, tile] of layer('furniture-below').data.entries()) {
+      if (![297, 468, 470, 471, 472].includes(tile)) continue;
+      const x = i % map.width, y = Math.floor(i / map.width);
+      assert.ok(!isWalkable(x, y) && !open({x, y}), `${themeName} walkable fixture at ${x},${y}`);
+      assert.ok(!layer('spawn-points').objects.some(p => p.x === x * map.tilewidth && p.y === y * map.tileheight));
+    }
     const errands = [...block.matchAll(/kind:\s*"([^"]+)",\s*stand:\s*\{\s*x:\s*(\d+),\s*y:\s*(\d+)\s*\}/g)]
       .map(m => ({ kind: m[1], x: +m[2], y: +m[3] }));
     assert.ok(errands.length >= 10, `${themeName} errands parsed`);
@@ -251,5 +264,18 @@ test('every office and brooklyn99 spawn and errand point is reachable, unique, a
       assert.ok(!chairApproaches.has(k), `${themeName} errand ${e.kind} (${e.x},${e.y}) overlaps chair approach`);
       seenErrands.add(k);
     }
+  }
+});
+
+test('a sidestep ends when the corridor narrows and stays ended past the wall', () => {
+  const traffic = floorTraffic(13, (x, y) => x < 3 || x > 6 || y === 0);
+  traffic.track('a', 0, 0);
+  traffic.track('b', 13, 0);
+  for (let i = 0; i < 4; i++) traffic.hold('a', 2, 0, .05, () => false);
+  assert.ok(traffic.offset('a'));
+  for (const x of [4, 7, 10]) {
+    assert.equal(traffic.hold('a', x, 0, .05), false);
+    traffic.track('a', x, 0);
+    assert.equal(traffic.offset('a'), null);
   }
 });

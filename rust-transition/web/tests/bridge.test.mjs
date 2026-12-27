@@ -54,6 +54,12 @@ async function openBridge(t) {
   return { cth: window.cth, window, requests, replies, events, sent };
 }
 
+test('the task ledger sends an opaque revision and accepts a stamp-only reply', async t => {
+  const { cth, replies } = await openBridge(t);
+  replies.set('/api/v1/hive/tasks?since=a%2Fb', { stamp: 'a/b' });
+  assert.deepEqual(await cth.hiveTasksSince('a/b'), { stamp: 'a/b' });
+});
+
 test('legacy orchestration events stay on the server while agent events reach the UI', async t => {
   const { cth, requests, events } = await openBridge(t);
   const seen = [];

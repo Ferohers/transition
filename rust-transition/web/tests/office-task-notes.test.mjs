@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { taskNoteTrips } from '../src/office-task-notes.js';
 import { floorEvents } from '../src/office-events.js';
+import { floorClock } from '../src/office-motion.js';
 
 const stops = { blocked: 'pink', todo: 'yellow', done: 'tray' };
 const todo = Object.freeze({ id: 'poster', status: 'todo' });
@@ -89,6 +90,29 @@ test('preview moves one note from pin to hand, desk, hand and tray without chang
   assert.deepEqual(shown(), [todo]);
   notes.clear();
   assert.equal(notes.hasDemo(), false);
+});
+
+test('task delivery survives irregular rendering and suspensions without duplicate actions', () => {
+  for (const rate of [10, 15, 24, 30, 60, 120, 0]) {
+    const {notes, actions, people, labels} = office();
+    const delta = floorClock();
+    let seed = 1234;
+    notes.start(trip, true);
+    for (let frame = 0; notes.active && frame < 1200; frame++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const ms = rate ? 1000/rate : seed % 9 ? 10 + seed % 138 : 400 + seed % 5000;
+      notes.update(delta(ms) / 1000);
+      const c = people.get('editor');
+      if (c?.arrivalCallback) {
+        const arrive = c.arrivalCallback;
+        c.arrivalCallback = null;
+        arrive();
+      }
+    }
+    assert.equal(notes.active, false);
+    assert.deepEqual(actions, ['yellow', 'up', 'desk', 'sit', 'tray', 'up', 'resume']);
+    assert.deepEqual(labels, ['Picking up', 'To desk', 'Working', 'Filing', 'Filed', '']);
+  }
 });
 
 test('a fast completion during pickup still passes through the desk and gets filed once', () => {
@@ -312,4 +336,21 @@ test('when everyone is occupied a demo can leave a conversation before borrowing
   const cup = { run: { phase: 'drinking' } };
   const chat = { conversation: {}, lastDemo: 50 };
   assert.equal(pickDemoResident([cup, chat], () => 1), chat);
+});
+
+test('the sheet leaves the pin gently, meets the hand and settles in the tray', async () => {
+  const { paintTaskNote } = await import('../src/office-task-notes.js');
+  const person = { getPixelPosition: () => ({ x:100, y:50 }), carryOffset: () => ({ x:5, y:-10 }) };
+  let center;
+  const g = { clear() { center = null; }, rect(x,y) { center ??= [x+4,y+5]; return this; }, fill() {} };
+  const at = (phase, age) => {
+    paintTaskNote(g, person, { phase, source:'todo', age }, { x:0, y:0 }, { todo:0, done:0 }, { todo:1 });
+    return center;
+  };
+  assert.deepEqual(at('take', 0), [39, 0]);
+  assert.ok(at('take', .055)[0] < 43);
+  assert.deepEqual(at('take', .55), at('carry', 0));
+  assert.deepEqual(at('file', 0), at('deliver', 0));
+  assert.ok(at('file', .63)[0] < 77);
+  assert.deepEqual(at('file', .7), [75,5]);
 });

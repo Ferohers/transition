@@ -7,7 +7,7 @@ export function idlePose(t, seed) {
   // Stagger posture and blink rhythms independently. Looking at someone is
   // reserved for a real conversation, never a repeating idle head turn.
   const cycle = 165 + seed % 77;
-  const phase = (t + (seed >>> 8) % cycle) % cycle;
+  const phase = (t + (Math.imul(seed, 0x9e3779b1) >>> 0) % cycle) % cycle;
   if (phase < .65 || (phase > cycle * .62 && phase < cycle * .62 + .75)) return 'shift';
   if (phase >= 41 && phase < 42.6) return phase < 41.2 || phase >= 42.4 ? 'shift' : 'stretch';
   const blink = (t + seed % 23) % (15 + seed % 8);
@@ -92,8 +92,8 @@ export function chatPose(rt, chat, now) {
   const dx = (other.character.sprite.container.x - c.sprite.container.x) * (c.direction === 'left' ? -1 : 1);
   const side = dx < -3 ? 'Left' : dx > 3 ? 'Right' : '';
   const speaking = rt === (chat.answer ? chat.first : chat.second);
-  const turn = rt === chat.first ? age : now - chat.repliedAt;
   const seed = rt.poseSeed ?? 0;
+  const turn = (rt === chat.first ? age : now - chat.repliedAt) - (seed % 5) * .02;
   // Stagger the listener's glance-in and the initiator's glance-away so a
   // side-by-side pair never snaps heads in lockstep at chat start or end.
   if (rt === chat.second && chat.answer && age < .24 + (seed % 5) * .05) return '';

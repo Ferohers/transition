@@ -196,6 +196,13 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                         }
                     }
                 }
+                Ok(PtyEvent::Retired { id, generation }) => {
+                    if pty.active_generation(&id).is_none_or(|g| g <= generation) {
+                        activity.remove(&id);
+                        changed_terminals.remove(&id);
+                        credit_notified.remove(&id);
+                    }
+                }
                 Ok(PtyEvent::Exit {
                     id,
                     exit_code,
@@ -206,22 +213,11 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     ..
                 }) => {
                     let _guard = st.maintenance.read().await;
-                    if pty.generation_retired(generation) { continue; }
+                    if pty.active_generation(&id).is_some_and(|g| g > generation) { continue; }
                     activity.remove(&id);
                     changed_terminals.remove(&id);
                     credit_notified.remove(&id);
-                    let intentional = pty.take_intentional_kill(&id, generation);
-                    if intentional && id.strip_prefix("pty-").is_some_and(|agent_id| {
-                        st.launching_agents.lock().contains(agent_id)
-                    }) {
-                        continue;
-                    }
-                    if pty
-                        .stream_snapshot(&id, false)
-                        .is_some_and(|active| active.generation > generation)
-                    {
-                        continue;
-                    }
+                    if pty.generation_retired(generation) { continue; }
                     st.delivery.native.end(&id, generation);
                     let is_worker = workers.lock().iter().any(|w| w.pty_id == id);
                     let agent_id = workers
@@ -263,13 +259,12 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                             ended.remove(&oldest);
                         }
                         drop(ended);
-                        crate::worker_lifecycle::handle_agent_pty_exit_with_mode(
+                        crate::worker_lifecycle::handle_agent_pty_exit(
                             &st,
                             &agent_id,
                             exit_code,
                             signal.as_deref(),
                             &tail,
-                            intentional,
                         );
                     }
                     let payload = serde_json::json!({
@@ -408,7 +403,7 @@ async fn workspace_maintenance_guard(
         }))).into_response();
     }
     if path == "/api/v1/config" && request.method() == axum::http::Method::PATCH {
-        let _guard = state.maintenance.write().await;
+        // config_update selects the guard after decoding the patch.
         return next.run(request).await;
     }
     if matches!(
@@ -784,6 +779,45 @@ async fn shutdown_signal(
 
 #[cfg(test)]
 mod office_lock_tests {
+    #[tokio::test]
+    async fn terminal_exits_survive_exclusive_maintenance() {
+        let (dir, home, mut state) = crate::routes_hive::tests::hive_test_state("exit-burst");
+        // Match run_server. The small fixture bus holds only 32 notifications.
+        state.events_tx = tokio::sync::broadcast::channel(1024).0;
+        let guard = state.maintenance.write().await;
+        let mut events = state.events_tx.subscribe();
+        let mut raw = state.pty.subscribe();
+        super::spawn_pty_event_forwarder(&state);
+        let mut expected = std::collections::HashSet::new();
+        for i in 0..12 {
+            let id = format!("pty-burst-{i}");
+            expected.insert(format!("pty:exit:{id}"));
+            let opts = serde_json::from_value(serde_json::json!({
+                "id": id, "cwd": home, "command": "/bin/sh", "args": ["-c", "exit 0"]
+            }))
+            .unwrap();
+            assert!(state.pty.spawn(opts).ok);
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            for _ in 0..expected.len() {
+                while !matches!(raw.recv().await.unwrap(), super::PtyEvent::Exit { .. }) {}
+            }
+            assert!(state.ended_agents.lock().is_empty());
+            drop(guard);
+            while !expected.is_empty() {
+                let event = events.recv().await.unwrap();
+                if event.channel.starts_with("pty:exit:") {
+                    assert!(expected.remove(&event.channel));
+                    assert_eq!(event.payload["exitCode"], 0);
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(state.ended_agents.lock().len(), 12);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn concurrent_offices_cannot_recover_the_same_data() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

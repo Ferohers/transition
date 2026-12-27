@@ -95,3 +95,60 @@ async fn cross_origin_tasks_and_rebound_config_requests_are_rejected() {
         .unwrap();
     office.response(rebound, StatusCode::FORBIDDEN).await;
 }
+
+#[tokio::test]
+async fn task_revision_skips_unchanged_ledgers_and_refuses_damage() {
+    let office = TestOffice::with_home();
+    let path = office
+        .state
+        .hive
+        .lock()
+        .ensure_hive()
+        .unwrap()
+        .join("tasks.json");
+    let mut cards: Vec<_> = (0..10000)
+        .map(|i| {
+            serde_json::json!({
+                "id": format!("card-{i}"), "title":"Report", "status":"done", "assignee":"editor",
+            })
+        })
+        .collect();
+    let write = |cards: &[serde_json::Value]| {
+        std::fs::write(
+            &path,
+            serde_json::json!({"tasks":cards,"_history":{"private":true}}).to_string(),
+        )
+        .unwrap();
+    };
+    write(&cards);
+    let first = office.get("/api/v1/hive/tasks?since=").await;
+    assert_eq!(first["tasks"].as_array().unwrap().len(), cards.len());
+    assert!(first.get("_history").is_none());
+    let stamp = first["stamp"].as_str().unwrap();
+    let since = format!("/api/v1/hive/tasks?since={stamp}");
+    let (a, b) = tokio::join!(office.get(&since), office.get(&since));
+    assert_eq!(a, serde_json::json!({"stamp":stamp}));
+    assert_eq!(b, a);
+    assert!(a.to_string().len() < 64);
+    cards[0]["assignee"] = serde_json::json!("writer");
+    cards[1]["status"] = serde_json::json!("todo");
+    write(&cards);
+    let changed = office.get(&since).await;
+    assert_ne!(changed["stamp"], first["stamp"]);
+    assert_eq!(changed["tasks"][0], cards[0]);
+    assert_eq!(changed["tasks"][1], cards[1]);
+    std::fs::write(&path, "{").unwrap();
+    for url in [since.as_str(), "/api/v1/hive/tasks"] {
+        let result = office
+            .request(
+                axum::http::Request::get(url)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            )
+            .await;
+        assert!(result.get("tasks").is_none());
+    }
+    write(&cards);
+    assert_eq!(office.get(&since).await["stamp"], changed["stamp"]);
+}

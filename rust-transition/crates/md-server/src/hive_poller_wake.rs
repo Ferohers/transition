@@ -461,19 +461,14 @@ fn normalize_human_qa_options(raw: Option<&Value>) -> Vec<Value> {
         .collect()
 }
 
-fn open_qa_entries(card: &Value) -> Vec<&Value> {
-    if !md_hive::dag::task_accepts_human_qa(card) {
-        return Vec::new();
-    }
+fn open_qa_entries(card: &Value) -> impl Iterator<Item = &Value> {
     card.get("humanQA")
+        .filter(|_| md_hive::dag::task_accepts_human_qa(card))
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .rev()
-                .filter(|q| md_hive::dag::qa_entry_is_open(q))
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter(|q| md_hive::dag::qa_entry_is_open(q))
 }
 
 fn mentions_card_id(text: &str, card_id: &str) -> bool {
@@ -592,7 +587,6 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
             }
             let tid = t.get("id").and_then(Value::as_str).unwrap_or("");
             let open_from: Vec<&Value> = open_qa_entries(t)
-                .into_iter()
                 .filter(|e| e.get("from").and_then(Value::as_str) == Some(from))
                 .collect();
             if open_from.is_empty() {
@@ -666,34 +660,39 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
 
 /// Reconciles `humanQA` changes written directly to `tasks.json` on disk into `AgentSupervisor`.
 pub(crate) fn reconcile_human_qa_states(state: &AppState) {
-    let (ledger, closed_cards) = {
-        let mut hive = state.hive.lock();
-        let ledger = hive.task_snapshot();
-        let mut closed_cards = false;
-        for card in ledger["tasks"].as_array().into_iter().flatten() {
-            if matches!(card["status"].as_str(), Some("todo" | "blocked"))
-                && md_hive::dag::resolved_question_card(card)
-                && let Some(id) = card["id"].as_str()
-            {
-                closed_cards |= hive.patch_task_if_current(id, Some(card),
-                    &Map::from_iter([("status".into(), "done".into())])).unwrap_or(false);
-            }
-        }
-        (ledger, closed_cards)
-    };
-    if closed_cards {
-        crate::routes_hive::emit_tasks_changed(state);
+    let mut hive = state.hive.lock();
+    let (ledger, valid) = hive.monitored_tasks();
+    if !valid {
+        return;
     }
-    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut open_by_agent: HashMap<String, String> = HashMap::new();
-    for card in tasks {
+    let mut closed_cards = false;
+    let mut open_by_agent = HashMap::new();
+    let mut assigned = std::collections::HashSet::new();
+    for card in ledger["tasks"].as_array().into_iter().flatten() {
+        if !card["humanQA"].is_array() {
+            continue;
+        }
+        if matches!(card["status"].as_str(), Some("todo" | "blocked"))
+            && md_hive::dag::resolved_question_card(card)
+            && let Some(id) = card["id"].as_str()
+        {
+            closed_cards |= hive.patch_task_if_current(id, Some(card),
+                &Map::from_iter([("status".into(), "done".into())])).unwrap_or(false);
+        }
         for question in open_qa_entries(card) {
+            if let Some(owner) = card["assignee"].as_str() {
+                assigned.insert(owner.trim());
+            }
             if let Some(asker) = md_hive::dag::qa_asker(card, question)
                 && let Some(text) = question.get("q").and_then(Value::as_str)
             {
-                open_by_agent.entry(asker.to_owned()).or_insert_with(|| text.to_owned());
+                open_by_agent.entry(asker).or_insert(text);
             }
         }
+    }
+    drop(hive);
+    if closed_cards {
+        crate::routes_hive::emit_tasks_changed(state);
     }
 
     let now = now_ms();
@@ -724,7 +723,8 @@ pub(crate) fn reconcile_human_qa_states(state: &AppState) {
             .into_iter()
             .filter(|st| {
                 st.fsm == md_core::domain::AgentFsmState::WaitingHuman
-                    && !tasks.iter().any(|task| md_hive::dag::has_pending_question(task, &st.agent_id))
+                    && !assigned.contains(st.agent_id.as_str())
+                    && !open_by_agent.contains_key(st.agent_id.as_str())
                     && !proof.ask_open(&st.agent_id)
             })
             .map(|st| st.agent_id)

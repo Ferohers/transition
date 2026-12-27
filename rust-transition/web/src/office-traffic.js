@@ -168,7 +168,14 @@ export function floorTraffic(spacing, canStep = null) {
       const ramp = 0.22;
       const t = Math.min(1, (elapsed + 0.015) / ramp, foot.passing / ramp);
       const amount = t * t * (3 - 2 * t);
-      return { x: foot.sideX * amount, y: foot.sideY * amount };
+      const x = foot.sideX * amount, y = foot.sideY * amount;
+      // The aisle can narrow mid-pass. Keep the right of way without
+      // starting another shoulder movement when the wall ends.
+      if (canStep && !canStep(foot.x + x, foot.y + y)) {
+        foot.sideX = foot.sideY = 0;
+        return null;
+      }
+      return { x, y };
     },
     hold(actor, x, y, dt, detour = null) {
       const self = people.get(actor);
@@ -217,12 +224,16 @@ export function floorTraffic(spacing, canStep = null) {
 
 // The tags need fresh bounds only after a rendered frame. Subscribe to the
 // existing renderer so hidden and paused floors perform no independent work.
-export function floorSpots(read, ticker) {
+export function floorSpots(read, ticker, pace = undefined) {
   // The scene may destroy its ticker before React releases the old tags.
   // Keep one relay owned by the scene and detach only our DOM callback.
   let listener = null;
-  ticker.add(() => listener?.(), undefined, -30);
+  ticker.add(() => {
+    listener?.();
+    pace?.painted(performance.now() - ticker.lastTime - ticker.elapsedMS);
+  }, undefined, -30);
   return Object.assign(read, {
+    wake: pace?.wake,
     subscribe(update) {
       listener = update;
       return () => { if (listener === update) listener = null; };
@@ -254,6 +265,7 @@ export function bindFloorPointer(layer, tags, read, setHover, pick) {
   // between the two and let the browser handle clicks on visible buttons.
   let hovered = null, linger;
   const move = event => {
+    if (event.type !== 'pointerleave') read.wake?.(!!event.buttons);
     if (event.pointerType === 'touch') return;
     const id = event.type === 'pointerleave' ? null :
       event.target.closest('[data-home-tag]')?.dataset.homeTag ?? hit(event);
@@ -267,6 +279,7 @@ export function bindFloorPointer(layer, tags, read, setHover, pick) {
   // press belongs to Home, including Pixi's separate touch listener.
   let pressed = null;
   const down = event => {
+    read.wake?.(true);
     pressed = event.isPrimary && event.button === 0 ? hit(event) : null;
     if (pressed !== null) event.stopPropagation();
   };
@@ -280,10 +293,14 @@ export function bindFloorPointer(layer, tags, read, setHover, pick) {
       pick(id);
     }
   };
-  const zoom = event => { if (hit(event) !== null) event.stopPropagation(); };
+  const zoom = event => {
+    read.wake?.(true);
+    if (hit(event) !== null) event.stopPropagation();
+  };
   const events = { pointermove: move, pointerover: move, pointerleave: move, pointerdown: down,
     touchstart: touch, pointercancel: cancel, click, dblclick: zoom };
   const ac = new AbortController();
+  floor.addEventListener('wheel', () => read.wake?.(true), { passive: true, signal: ac.signal });
   for (const [name, handler] of Object.entries(events)) {
     floor.addEventListener(name, handler, { capture: name !== 'pointerleave', signal: ac.signal });
   }

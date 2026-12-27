@@ -1952,24 +1952,24 @@ class Character {
     this.fxDirty = true;
     if (toast) {
       const back = this.sprite.currentDirection === "up";
-      // Keep both rims distinct between adjacent chairs, handles toward the hands.
-      const center = (back ? 9 : 4) * this.toastSide;
-      paintCup(this.fx, center - 2, -8 - Math.round(this.toast * 6), this.toastSide > 0);
+      // Keep both rims tucked over the table edge, handles toward the hands.
+      const center = (back ? 5 : 4) * this.toastSide;
+      paintCup(this.fx, center - 2, (back ? -12 : -8) - Math.round(this.toast * 5), this.toastSide > 0);
     }
     if (this.carryingCup) {
       const o = this.carryOffset();
-      if (this.foot === 1) o.y--;
       if (this.toast) o.y -= Math.round(this.toast * 4);
-      // Just the outside of the cup peeks past the sleeve from behind.
-      if (this.sprite.currentDirection === "up") o.x = this.state === "walk" ? -9 : -5;
+      // Keep the cup snug against the sleeve from behind.
+      if (this.sprite.currentDirection === "up") o.x = this.state === "walk" ? -7 : -5;
       if (this.sitting && !this.chairSteps.length) {
-        const sip = Math.max(0, Math.sin(this.steamT * 2.6));
-        o.y -= 2 + Math.round(5 * sip);
-        o.x = Math.round(o.x * (1 - 0.55 * sip));
+        const sipPhase = this.steamT % 9;
+        const sip = sipPhase < 2.2 ? Math.sin(sipPhase / 2.2 * Math.PI) : 0;
+        o.y -= 1 + Math.round(3 * sip);
+        o.x = Math.round(o.x * (1 - 0.35 * sip));
       }
       this.drawCup(this.fx, o.x, o.y);
-      const ph = this.steamT * 0.9 % 1;
-      this.fx.rect(o.x + 2, o.y - 5 - Math.round(ph * 4), 1, 1).fill({ color: 16777215, alpha: 0.5 * (1 - ph) });
+      const ph = this.steamT * 0.55 % 1;
+      this.fx.rect(o.x + 2, o.y - 5 - Math.round(ph * 4), 1, 1).fill({ color: 16777215, alpha: 0.45 * (1 - ph) });
     }
     if (this.smokeT >= 0) {
       this.smokeT += dt;
@@ -2967,10 +2967,12 @@ function OfficeFloor({ crowd = false, demoCards = null, onNoteStep, onPage, onCa
   }, [name, named, onFallback]);
   if (wantsPack && (!state || state.id !== officeTheme)) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", background: hex(colors.ink[900]) } });
   if (state?.pack) return /* @__PURE__ */ jsxRuntimeExports.jsx(StationFloor, { crowd, demoCards, onNoteStep, pack: state.pack, onPage, onSpots, dataFeed: openFloorDataFeed });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "relative", width: "100%", height: "100%" }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+    style: { position: "relative", width: "100%", height: "100%" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeScene, { crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpots, onThemeFailed: setSceneFailed }),
-    name && !onFallback && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { position: "absolute", left: 8, bottom: 8, right: 8, padding: "6px 10px", background: "rgba(20,16,24,0.85)", color: "#ffd0b5", fontFamily: "monospace", fontSize: 12, pointerEvents: "none" }, children: t("stationFloor.packFailed", { name }) })
-  ] });
+      name && !onFallback && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { position: "absolute", left: 8, bottom: 8, right: 8, padding: "6px 10px", background: "rgba(20,16,24,0.85)", color: "#ffd0b5", fontFamily: "monospace", fontSize: 12, pointerEvents: "none" }, children: t("stationFloor.packFailed", { name }) })
+    ]
+  });
 }
 function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpots, onThemeFailed }) {
   const cannotDrawRef = reactExports.useRef(onCannotDraw);
@@ -3103,7 +3105,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       // Canvas would replay every tile for every frame. Cache just the static
       // layer at native pixel size. GPU renderers already batch the atlas.
       if (app.renderer.canvasContext && mapRenderer.tiles &&
-          Math.max(mapRenderer.width, mapRenderer.height) * mapRenderer.tileSize <= 2048) {
+        Math.max(mapRenderer.width, mapRenderer.height) * mapRenderer.tileSize <= 2048) {
         mapRenderer.tiles.cacheAsTexture({ resolution: 1, scaleMode: "nearest" });
       }
       world.addChild(mapRenderer.getContainer());
@@ -3149,6 +3151,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const calG = new Graphics();
       calG.eventMode = "static";
       calG.cursor = "pointer";
+      calG.hitArea = new Rectangle(-2, -3, 20, 25);
       calG.position.set(theme.anchors.calendar.x * calTs + 8, theme.anchors.calendar.y * calTs + 5);
       calG.zIndex = 3 * calTs;
       calG.on("pointertap", (ev) => {
@@ -3218,17 +3221,17 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       ].map(routes.index));
       const openSpot = p => !inBoardroom(p.x, p.y) && !reserved.has(routes.index(p)) && available(p);
       if (theme.id === "office") {
-        for (const [x,y] of [[28,8],[30,8],[32,8],[20,10],[22,10],[24,10],[4,20],[9,20],[13,20]]) {
-          if (openSpot({x,y})) addSeat({x,y});
+        for (const [x, y] of [[28, 8], [30, 8], [32, 8], [20, 10], [22, 10], [24, 10], [4, 20], [9, 20], [13, 20]]) {
+          if (openSpot({ x, y })) addSeat({ x, y });
         }
       }
       // Prefer the edges of open areas with more than one way out.
       const clear = [];
       for (let y = 3; y < mapRenderer.height - 1; y++) for (let x = 1; x < mapRenderer.width - 1; x++) {
-        if (!mapRenderer.isWalkable(x,y) || !openSpot({x,y})) continue;
-        const horizontal = mapRenderer.isWalkable(x-1,y) || mapRenderer.isWalkable(x+1,y);
-        const vertical = mapRenderer.isWalkable(x,y-1) || mapRenderer.isWalkable(x,y+1);
-        if (horizontal && vertical && Math.abs(x - entrance.x) + Math.abs(y - entrance.y) > 1) clear.push({x,y});
+        if (!mapRenderer.isWalkable(x, y) || !openSpot({ x, y })) continue;
+        const horizontal = mapRenderer.isWalkable(x - 1, y) || mapRenderer.isWalkable(x + 1, y);
+        const vertical = mapRenderer.isWalkable(x, y - 1) || mapRenderer.isWalkable(x, y + 1);
+        if (horizontal && vertical && Math.abs(x - entrance.x) + Math.abs(y - entrance.y) > 1) clear.push({ x, y });
       }
       const separated = (a, b) => a.x !== b.x || Math.abs(a.y - b.y) >= 2;
       for (const point of clear) {
@@ -3492,7 +3495,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           else nextCoffee = Math.max(nextCoffee, elapsed + 5);
         }
         if (!coffeeReady || elapsed < nextCoffee || officeAsleep || !cleanCups ||
-            active >= coffeeCapacity(resting, MAX_CUPS) || !returnLaneFree() || !stationFree("machine")) return;
+          active >= coffeeCapacity(resting, MAX_CUPS) || !returnLaneFree() || !stationFree("machine")) return;
         nextCoffee = elapsed + 3;
         const ready = availableResidents();
         // First serve someone already near the tray, then rotate fairly.
@@ -3524,13 +3527,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         const ready = [];
         for (const [id, rt] of runtimes) {
           if (rt.seatIndex <= 0 || !onBreak(rt) || !rt.brk || rt.err || rt.run ||
-              rt.report || rt.retireAt || rt.fading || rt.review || rt.conversation ||
-              notes.has(id) || visits.visiting(rt.character) || !rt.character.isVisible) continue;
+            rt.report || rt.retireAt || rt.fading || rt.review || rt.conversation ||
+            notes.has(id) || visits.visiting(rt.character) || !rt.character.isVisible) continue;
           if (rt.brk.place === room) needed--;
           else if (rt.brk.phase === "lingering" && !rt.character.chairSteps.length) ready.push(rt);
         }
         if (needed <= 0 || ready.length < needed || open < needed) return;
-        ready.sort((a,b) => Number(b.brk.place === "desk") - Number(a.brk.place === "desk"));
+        ready.sort((a, b) => Number(b.brk.place === "desk") - Number(a.brk.place === "desk"));
         for (const guest of ready.slice(0, needed)) {
           releaseBreak(guest);
           startBreak(guest.character.agentId, guest, null, false, room);
@@ -3605,13 +3608,26 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           room.chat = null;
         }
       };
+      let meetingGlanceTurn = 0;
       const say = (rt, text) => {
         const c = rt.character;
         if (rt.brk?.place === "meeting") {
+          const listeners = [];
           for (const guest of runtimes.values()) {
             if (!onBreak(guest) || guest.conversation || guest.brk?.place !== "meeting" ||
-                guest.brk.phase !== "lingering" || guest.character.chairSteps.length) continue;
-            followSpeaker(guest, c.sprite.container.x, elapsed);
+              guest.brk.phase !== "lingering" || guest.character.chairSteps.length) continue;
+            listeners.push(guest);
+          }
+          // Only 2 nearby guests casually glance at the speaker so the whole
+          // boardroom doesn't swivel heads in unison on every line.
+          if (listeners.length) {
+            const turn = meetingGlanceTurn++;
+            const speakerX = c.sprite.container.x;
+            listeners.sort((a, b) =>
+              (((a.poseSeed ?? 0) + turn * 3) % 7) - (((b.poseSeed ?? 0) + turn * 3) % 7) ||
+              Math.abs(a.character.sprite.container.x - speakerX) - Math.abs(b.character.sprite.container.x - speakerX)
+            );
+            for (const guest of listeners.slice(0, 2)) followSpeaker(guest, speakerX, elapsed);
           }
         }
         // A bubble over the near row hides the people across the table.
@@ -3664,7 +3680,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           room.chat.repliedAt = elapsed;
           if (room.room === "cafe" && elapsed >= (room.nextToast ?? 0)) {
             room.nextToast = elapsed + 55;
-            toastPair(first, second, elapsed+.35);
+            toastPair(first, second, elapsed + .35);
           }
         }
         const nod = t => t > 0 && t < 0.55 ? Math.round(2 * Math.sin(Math.PI * t / 0.55)) : 0;
@@ -3744,7 +3760,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           if (!mapRenderer.isWalkable(p.x, p.y) || !reachable(p) || reserved.has(index) || chairs.has(index)) return false;
           for (const { character: other } of runtimes.values()) {
             if (routes.index(other.getTilePosition()) === index || routes.index(other.getDeskTile()) === index ||
-                other.path.length && routes.index(other.path.at(-1)) === index) return false;
+              other.path.length && routes.index(other.path.at(-1)) === index) return false;
           }
           return true;
         },
@@ -3834,16 +3850,17 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           const ph = t2 * 0.5 % 1;
           g.rect(2 + ph * 24, 4 + Math.floor(t2 * 0.5) % 3 * 9, 2, 2).fill({ color: 16775112, alpha: 0.8 * Math.sin(ph * Math.PI) });
         } else if (kind === "bin") {
-          // One toss, from the resident's hand to this particular bin.
-          const p = Math.max(0, Math.min(1, (t2 - 0.5) / 1.05));
+          // Subtle wrist-level paper drop into the bin beside the resident.
+          if (t2 < 0.45) return;
+          const p = Math.min(1, (t2 - 0.45) / 0.42);
           const dx = stand.x - fx.x, dy = stand.y - fx.y;
-          const x = Math.round(8 + dx * (ts0 - 6) * (1 - p));
-          const y = Math.round(5 + dy * ts0 * (1 - p) - Math.sin(p * Math.PI) * 14);
+          const x = Math.round(8 + dx * (ts0 - 8) * (1 - p));
+          const y = Math.round(4 + dy * (ts0 - 6) * (1 - p) - Math.sin(p * Math.PI) * 4);
           if (p < 1) {
-            g.rect(x - 2, y - 2, 4, 4).fill(0x675957);
-            g.rect(x - 1, y - 2, 3, 3).fill(0xfff7db);
-          } else if (t2 < 1.9) {
-            g.rect(4, 3, 8, 1).fill(0xe8bb63);
+            g.rect(x - 1, y, 2, 2).fill(0x675957);
+            g.rect(x - 1, y - 1, 2, 2).fill(0xfff7db);
+          } else if (t2 < 1.15) {
+            g.rect(6, 4, 4, 1).fill({ color: 0xe8bb63, alpha: 0.7 });
           }
         }
       };
@@ -3951,6 +3968,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const boardG = new Graphics();
       boardG.eventMode = "static";
       boardG.cursor = "pointer";
+      boardG.hitArea = new Rectangle(0, -8, 82, 24);
       boardG.position.set(BOARD_TILE.x * tsB + BOARD_CENTER_PAD, BOARD_TILE.y * tsB);
       boardG.zIndex = (BOARD_TILE.y + 1) * tsB;
       boardG.on("pointertap", (ev) => {
@@ -4075,7 +4093,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const drawAskBoard = (askCount) => {
         askOutline.visible = askCount > 0;
         pulseQuestions();
-        askG.hitArea = askCount ? new Rectangle(-3, -11, 36, 28) : null;
+        askG.hitArea = new Rectangle(-3, -11, 36, 28);
         askG.clear();
         askG.rect(0, -8, 30, 22).fill(5982827);
         askG.rect(1, -7, 28, 3).fill(13481192);
@@ -4131,7 +4149,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
         if (!report) agent = agentById(agent.id);
         if (mountIdRef.current !== mountId || !agent ||
-            (report && (runtimes.has(agent.id) || reducedMotion.matches || pausedRef.current))) {
+          (report && (runtimes.has(agent.id) || reducedMotion.matches || pausedRef.current))) {
           frames.release?.();
           if (seatIndex != null) seatClaims.delete(seatIndex);
           return;
@@ -4203,8 +4221,8 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           const rt = runtimes.get(id);
           const agent = agentById(id);
           if (!rt || rt.fading || rt.seatIndex == null ||
-              (!rt.report && (!agent || agent.isGod || ["quiet", "attention"].includes(floorMode(agent)))) ||
-              (demo && !onBreak(rt))) return null;
+            (!rt.report && (!agent || agent.isGod || ["quiet", "attention"].includes(floorMode(agent)))) ||
+            (demo && !onBreak(rt))) return null;
           const c = rt.character;
           reviews.cancel(rt);
           visits.cancel(c);
@@ -4285,7 +4303,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       }
       function reportDone(event) {
         if (event?.completed !== true || typeof event.id !== "string" || !isTempAgentId(event.id) ||
-            !visitorSpot || !visitHost() || officeAsleep || pausedRef.current || reducedMotion.matches || document.hidden) return;
+          !visitorSpot || !visitHost() || officeAsleep || pausedRef.current || reducedMotion.matches || document.hidden) return;
         const rt = runtimes.get(event.id);
         if (rt?.report) return;
         const report = { taskId: event.taskId };
@@ -4586,7 +4604,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         const y = sprite.y * world.scale.y + world.y + at.y;
         const prev = rt.bounds;
         if (prev && prev.x === x && prev.y === y && prev.scale === world.scale.x && prev.crop === c.sprite.cropPx &&
-            prev.value.clouded === clouded && prev.value.seated === seated && prev.value.place === place) return prev.value;
+          prev.value.clouded === clouded && prev.value.seated === seated && prev.value.place === place) return prev.value;
         const b = c.getScreenBox();
         const value = { ...b, x: b.x + at.x, y: b.y + at.y, clouded, seated, place };
         rt.bounds = { x, y, scale: world.scale.x, crop: c.sprite.cropPx, value };
@@ -4618,7 +4636,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       // Only substitute data at paint time. Completion signals and meeting
       // updates continue to see the real ledger while the preview is open.
       app.refreshBoards = () => {
-        boardG.hitArea = demoCardsRef.current ? new Rectangle(0, -8, 82, 24) : null;
+        boardG.hitArea = new Rectangle(0, -8, 82, 24);
         const cards = app.shownCards = notes.project(demoCardsRef.current ?? readTaskLedger() ?? []);
         drawTaskBoard(cards);
         drawAskBoard(cards.filter(waitsOnHuman).length);
@@ -4812,7 +4830,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         if (still !== reducedMotion.matches) changeMotion();
         camera.update(dt);
         if (!still) decor?.update(dt);
-        for (const {character: c} of runtimes.values()) traffic.trackCharacter(c);
+        for (const { character: c } of runtimes.values()) traffic.trackCharacter(c);
         const zoom = world.scale.x;
         for (const rt of runtimes.values()) {
           rt.character.setBubbleZoom(zoom);
@@ -4954,11 +4972,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       while (host.firstChild) host.removeChild(host.firstChild);
     };
   }, [officeTheme, glGeneration, i18n.language]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(FloorEdge, { fill, children: (inner) => {
-    const r = fitRect(inner.w, inner.h, shape.w, shape.h);
-    offsetRef.current = { x: inner.inset + r.x, y: inner.inset + r.y };
-    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: hostRef, style: { position: "absolute", left: r.x, top: r.y, width: r.w, height: r.h, overflow: "hidden", imageRendering: "pixelated" } });
-  } });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(FloorEdge, {
+    fill, children: (inner) => {
+      const r = fitRect(inner.w, inner.h, shape.w, shape.h);
+      offsetRef.current = { x: inner.inset + r.x, y: inner.inset + r.y };
+      return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: hostRef, style: { position: "absolute", left: r.x, top: r.y, width: r.w, height: r.h, overflow: "hidden", imageRendering: "pixelated" } });
+    }
+  });
 }
 function floorNote(text) {
   const note = document.createElement("div");

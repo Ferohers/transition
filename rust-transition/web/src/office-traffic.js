@@ -159,13 +159,15 @@ export function floorTraffic(spacing, canStep = null) {
       this.track(c, seat ? seat.x : c.px, seat ? seat.footY ?? seat.y : c.py);
     },
     forget(actor) { people.delete(actor); },
-    // On a single-width route, take a small step to the right of an
-    // oncoming walker. Seated neighbours need a wider berth on the aisle side.
+    // On a single-width route, take a smooth, modest step around an oncoming
+    // or stationary neighbour without jumping sideways or double-bumping.
     offset(actor) {
       const foot = people.get(actor);
       if (!foot || foot.passing <= 0 || (!foot.sideX && !foot.sideY)) return null;
       const elapsed = foot.duration - foot.passing;
-      const amount = Math.min(1, (elapsed + 0.04) / 0.12, foot.passing / 0.12);
+      const ramp = 0.22;
+      const t = Math.min(1, (elapsed + 0.015) / ramp, foot.passing / ramp);
+      const amount = t * t * (3 - 2 * t);
       return { x: foot.sideX * amount, y: foot.sideY * amount };
     },
     hold(actor, x, y, dt, detour = null) {
@@ -190,8 +192,8 @@ export function floorTraffic(spacing, canStep = null) {
         if (self.wait < (detour ? 0.16 : 0.85)) return true;
         const horizontal = Math.abs(x - self.x) > Math.abs(y - self.y);
         const opposed = other.wait > 0 || other.passing > 0;
-        let sideX = horizontal ? 0 : Math.sign(y - self.y) * spacing * (opposed ? 0.48 : 0.85);
-        let sideY = horizontal ? (opposed ? Math.sign(self.x - x) * spacing * 0.5 : spacing * 1.16) : 0;
+        let sideX = horizontal ? 0 : Math.sign(y - self.y) * spacing * (opposed ? 0.42 : 0.65);
+        let sideY = horizontal ? (opposed ? Math.sign(self.x - x) * spacing * 0.42 : spacing * 0.72) : 0;
         if (canStep && !canStep(self.x + sideX, self.y + sideY)) {
           if (canStep(self.x - sideX, self.y - sideY)) {
             sideX = -sideX;
@@ -201,7 +203,7 @@ export function floorTraffic(spacing, canStep = null) {
             sideY = 0;
           }
         }
-        self.passing = self.duration = opposed ? 0.36 : 0.62;
+        self.passing = self.duration = opposed ? 0.55 : 0.78;
         self.sideX = sideX;
         self.sideY = sideY;
         self.wait = 0;

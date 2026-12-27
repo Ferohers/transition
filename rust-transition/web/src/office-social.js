@@ -32,18 +32,21 @@ export function cue(p, kind, at, duration) {
 }
 
 export function toastPair(a, b, at) {
-  // Use the inside hands, even when the pair trades places.
+  // Use the inside hands; when seated directly across the table, raise on the same side so neither cup sticks out into the aisle.
+  const sameColumn = Math.abs(xOf(a) - xOf(b)) < 4;
   const side = xOf(a) <= xOf(b) ? 1 : -1;
   cue(a,'toast',at,2.3);
   cue(b,'toast',at+.26,2.2);
   a.reaction.side = side;
-  b.reaction.side = -side;
+  b.reaction.side = sameColumn ? side : -side;
 }
 
 export function followSpeaker(p, x, now) {
   const dx = (x - xOf(p)) * (p.character?.direction === 'left' ? -1 : 1);
-  cue(p, Math.abs(dx)<4 ? 'nod' : dx<0 ? 'lookLeft' : 'lookRight',
-    now + .18 + (p.poseSeed ?? 0) % 5 * .05, Math.abs(dx)<4 ? .25 : 1.1);
+  const seed = p.poseSeed ?? 0;
+  const delay = .18 + (seed % 7) * .12;
+  const hold = Math.abs(dx) < 4 ? .25 : .85 + ((seed >>> 3) % 5) * .2;
+  cue(p, Math.abs(dx)<4 ? 'nod' : dx<0 ? 'lookLeft' : 'lookRight', now + delay, hold);
 }
 
 export function socialFrame(p, now) {

@@ -92,8 +92,13 @@ export function paintPose(buf, px, c, pose, back, nod = false) {
       palm(x, y);
     }
   } else if (pose === 'stretch') {
-    raised(true, 10);
-    raised(false, 10);
+    // Subtle shoulder roll / lean-back instead of throwing both arms overhead.
+    buf.copyWithin(0, w * 4, 21 * w * 4);
+    for (const x of [2, 15]) {
+      set(x, 18, hi);
+      set(x, 19, base);
+      set(x, 20, sh);
+    }
   } else if (pose.startsWith('toast')) {
     const x = pose === 'toastLeft' ? 3 : 13;
     for (let y=19; y<=22; y++) {

@@ -93,6 +93,11 @@ export function chatPose(rt, chat, now) {
   const side = dx < -3 ? 'Left' : dx > 3 ? 'Right' : '';
   const speaking = rt === (chat.answer ? chat.first : chat.second);
   const turn = rt === chat.first ? age : now - chat.repliedAt;
+  const seed = rt.poseSeed ?? 0;
+  // Stagger the listener's glance-in and the initiator's glance-away so a
+  // side-by-side pair never snaps heads in lockstep at chat start or end.
+  if (rt === chat.second && chat.answer && age < .24 + (seed % 5) * .05) return '';
+  if (rt === chat.first && !chat.answer && age >= 5.8 + (seed % 4) * .14) return '';
   if (speaking && c.direction !== 'up' &&
       ((turn >= .15 && turn < .31) || (turn >= .82 && turn < .96))) return 'speak' + side;
   return side ? 'look' + side : '';

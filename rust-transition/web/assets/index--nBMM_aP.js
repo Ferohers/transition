@@ -75137,6 +75137,19 @@ const OfficeFloor$1 = reactExports.lazy(async () => ({
 function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, onReady }) {
   const { t: t2 } = useTranslation();
   const active = reactExports.useContext(ScreenActiveContext);
+  const nav2 = usePaneNav();
+  const ccTabRequest = useStore((s) => s.ccTabRequest);
+  const lastCcRef = reactExports.useRef(ccTabRequest);
+  reactExports.useEffect(() => {
+    if (!ccTabRequest || ccTabRequest === lastCcRef.current) return;
+    lastCcRef.current = ccTabRequest;
+    if (!active) return;
+    if (ccTabRequest.tab === "tasks") nav2.go("tasks");
+    else if (ccTabRequest.tab === "human") {
+      requestInboxChat("askme");
+      nav2.go("inbox");
+    } else if (ccTabRequest.tab === "triggers") nav2.go("automations");
+  }, [ccTabRequest, active, nav2]);
   const agents = useStore((s) => s.agents);
   const godStatus = useStore((s) => s.godStatus);
   const bootSettled2 = useBootSettled();

@@ -197,7 +197,9 @@ test('chat uses brief speech beats only for visible speakers, with pauses for li
   const track = rt => Array.from({ length: 90 }, (_, i) => chatPose(rt, chat, i / 30));
   const speaking = track(first).filter(p => p.startsWith('speak')).length;
   assert.ok(speaking > 0 && speaking <= 15);
-  assert.ok(track(second).every(p => p === 'lookLeft'));
+  const listening = track(second);
+  assert.equal(listening[0], '');
+  assert.ok(listening.slice(15).every(p => p === 'lookLeft'));
   first.character.direction = 'up';
   assert.ok(track(first).every(p => !p.startsWith('speak')));
   chat.joke = true;

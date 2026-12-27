@@ -171,6 +171,63 @@ test('sample boards stay local and cover every board, including open questions',
   assert.ok(cards.every(c => c.title && !c.assignee));
 });
 
+test('live board popup lists live cards, sorts completed newest-first, and supports jumping to full view', async t => {
+  const { inspectLiveBoard } = await import('../src/office-demo-boards.js');
+  const prevDoc = globalThis.document;
+  t.after(() => { if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc; });
+  const makeEl = tag => {
+    const el = {
+      tag, dataset: {}, attrs: {}, children: [], textContent: '', className: '', open: false,
+      setAttribute(k, v) { this.attrs[k] = v; },
+      append(...nodes) { this.children.push(...nodes); },
+      showModal() { this.open = true; },
+      close() { this.open = false; this.onclose?.(); },
+      remove() { this.removed = true; },
+    };
+    return el;
+  };
+  globalThis.document = { createElement: makeEl };
+  const host = {
+    children: [],
+    querySelector() { return this.children.find(c => c.open) ?? null; },
+    append(...nodes) { this.children.push(...nodes); },
+  };
+  const liveCards = [
+    { id: 'HAR-1', status: 'done', title: 'Old done', completedAt: 10 },
+    { id: 'HAR-2', status: 'done', title: 'New done', completedAt: 50 },
+    { id: 'HAR-3', status: 'doing', title: 'Active task' },
+    { id: 'HAR-4', status: 'blocked', title: 'Need input', humanQA: [{ q: 'Ship today?' }] },
+  ];
+  let opened = 0;
+  inspectLiveBoard(host, 'done', liveCards, () => { opened++; });
+  const doneDlg = host.children.at(-1);
+  assert.equal(doneDlg.open, true);
+  assert.equal(doneDlg.dataset.demoBoard, 'done');
+  const items = doneDlg.children.find(c => c.tag === 'ul').children.map(li => li.textContent);
+  assert.deepEqual(items, ['HAR-2 · New done', 'HAR-1 · Old done']);
+  const openBtn = doneDlg.children[0].children[1].children[0];
+  assert.equal(openBtn.textContent, 'Open Tasks');
+  openBtn.onclick();
+  assert.equal(opened, 1);
+  assert.equal(doneDlg.removed, true);
+
+  inspectLiveBoard(host, 'questions', liveCards, () => { opened++; });
+  const askDlg = host.children.at(-1);
+  assert.equal(askDlg.children[0].children[1].children[0].textContent, 'Open Inbox');
+  const qItem = askDlg.children.find(c => c.tag === 'ul').children[0];
+  assert.equal(qItem.textContent, 'HAR-4 · Need input');
+  assert.equal(qItem.children[0].textContent, 'Ship today?');
+  askDlg.close();
+  assert.equal(askDlg.removed, true);
+
+  inspectLiveBoard(host, 'todo', liveCards);
+  const todoDlg = host.children.at(-1);
+  const todoLi = todoDlg.children.find(c => c.tag === 'ul').children[0];
+  assert.equal(todoLi.textContent, 'HAR-3 · Active task');
+  assert.equal(todoLi.children[0].textContent, 'In progress');
+  todoDlg.close();
+});
+
 test('board trips follow new assignments, changes of owner and confirmed completions only', () => {
   const trips = [];
   const events = floorEvents(() => {}, change => trips.push(change));

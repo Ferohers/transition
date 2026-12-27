@@ -31,11 +31,24 @@ export function demoBoardCards(enabled) {
   return enabled && floorDemoEnabled() ? samples : null;
 }
 
-export function inspectDemoBoard(host, kind, cards = demoBoardCards(true)) {
-  if (!floorDemoEnabled() || !cards || host.querySelector('[data-demo-board][open]')) return;
+function openBoardDialog(host, kind, cards, { sample = false, onOpenFull = null } = {}) {
+  if (!cards || host.querySelector('[data-demo-board][open]')) return;
   const questions = kind === 'questions';
-  const rows = cards.filter(c => questions ? waitsOnHuman(c) : c.status === kind);
+  const rows = cards.filter(c => {
+    if (questions) return waitsOnHuman(c);
+    if (!sample && kind === 'todo') return c.status === 'todo' || c.status === 'doing';
+    return c.status === kind;
+  });
+  if (!sample && kind === 'done') {
+    rows.sort((a, b) => (b.completedAt ?? b.updatedAt ?? 0) - (a.completedAt ?? a.updatedAt ?? 0));
+  }
   const heading = { blocked: 'Blocked', todo: 'To do', done: 'Completed', questions: 'Open questions' }[kind];
+  const emptyText = {
+    blocked: 'No blocked tasks',
+    todo: 'No open tasks',
+    done: 'No completed tasks yet',
+    questions: 'No open questions',
+  }[kind];
   const dialog = document.createElement('dialog');
   dialog.dataset.demoBoard = kind;
   dialog.setAttribute('aria-label', heading);
@@ -47,20 +60,49 @@ export function inspectDemoBoard(host, kind, cards = demoBoardCards(true)) {
   };
   const header = add(dialog, 'header');
   add(header, 'strong', heading + ' · ' + rows.length);
-  const close = add(header, 'button', 'Close');
+  const actions = add(header, 'div');
+  actions.className = 'board-actions';
+  if (onOpenFull) {
+    const openBtn = add(actions, 'button', questions ? 'Open Inbox' : 'Open Tasks');
+    openBtn.type = 'button';
+    openBtn.onclick = () => {
+      dialog.close();
+      onOpenFull();
+    };
+  }
+  const close = add(actions, 'button', 'Close');
   close.type = 'button';
   close.onclick = () => dialog.close();
-  add(dialog, 'small', 'Sample data · Read only');
-  const list = add(dialog, 'ul');
-  for (const card of rows) {
-    const item = add(list, 'li', card.title);
-    const question = openQuestion(card);
-    if (questions && question) add(item, 'p', question.q);
+  add(dialog, 'small', sample ? 'Sample data · Read only' : 'Live board');
+  if (rows.length) {
+    const list = add(dialog, 'ul');
+    for (const card of rows) {
+      const label = !sample && card.id && !String(card.title || '').startsWith(card.id)
+        ? `${card.id} · ${card.title}`
+        : card.title;
+      const item = add(list, 'li', label);
+      const question = openQuestion(card);
+      if (questions && question) add(item, 'p', question.q);
+      else if (!sample && kind === 'todo' && card.status === 'doing') add(item, 'p', 'In progress');
+    }
+  } else {
+    const empty = add(dialog, 'p', emptyText);
+    empty.className = 'board-empty';
   }
+  dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
   dialog.onkeydown = e => { if (e.key === 'Escape') e.stopPropagation(); };
   dialog.onclose = () => dialog.remove();
   host.append(dialog);
   dialog.showModal();
+}
+
+export function inspectDemoBoard(host, kind, cards = demoBoardCards(true)) {
+  if (!floorDemoEnabled()) return;
+  openBoardDialog(host, kind, cards, { sample: true });
+}
+
+export function inspectLiveBoard(host, kind, cards, onOpenFull = null) {
+  openBoardDialog(host, kind, cards ?? [], { sample: false, onOpenFull });
 }
 
 // Prefer free hands and a finished conversation before rotating. If the

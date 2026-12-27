@@ -4,7 +4,7 @@ import { fitBubbleText, sharedFrames, installCanvasDamage, floorPackLoader } fro
 import { deskReviews, drawReview } from "../src/office-review.js";
 import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
 import { taskNoteTrips, paintTaskNote, paintSheet } from "../src/office-task-notes.js";
-import { inspectDemoBoard, pickDemoResident } from "../src/office-demo-boards.js";
+import { inspectDemoBoard, inspectLiveBoard, pickDemoResident } from "../src/office-demo-boards.js";
 import { deskVisits, floorLabel, meetingAgenda, raiseVisit } from "../src/office-scenes.js";
 import { floorRoutes, floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { bindFloorEvents, deskSamples, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
@@ -3973,14 +3973,17 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       boardG.zIndex = (BOARD_TILE.y + 1) * tsB;
       boardG.on("pointertap", (ev) => {
         ev.stopPropagation();
+        const { x } = ev.getLocalPosition(boardG);
+        const kind = x < 32 ? "blocked" : x < 66 ? "todo" : "done";
         if (demoCardsRef.current) {
-          const { x } = ev.getLocalPosition(boardG);
-          return inspectDemoBoard(host, x < 32 ? "blocked" : x < 66 ? "todo" : "done", app.shownCards);
+          return inspectDemoBoard(host, kind, app.shownCards);
         }
-        const st = useStore.getState();
-        const god = st.agents.find((a) => a.isGod);
-        if (god) st.select(god.id);
-        st.requestCommandCenterTab("tasks");
+        inspectLiveBoard(host, kind, app.shownCards ?? readTaskLedger() ?? [], () => {
+          const st = useStore.getState();
+          const god = st.agents.find((a) => a.isGod);
+          if (god) st.select(god.id);
+          st.requestCommandCenterTab("tasks");
+        });
       });
       charLayer.addChild(boardG);
       const deskNoteG = /* @__PURE__ */ new Map();
@@ -4073,10 +4076,12 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       askG.on("pointertap", (ev) => {
         ev.stopPropagation();
         if (demoCardsRef.current) return inspectDemoBoard(host, "questions", app.shownCards);
-        const st = useStore.getState();
-        const god = st.agents.find((a) => a.isGod);
-        if (god) st.select(god.id);
-        st.requestCommandCenterTab("human");
+        inspectLiveBoard(host, "questions", app.shownCards ?? readTaskLedger() ?? [], () => {
+          const st = useStore.getState();
+          const god = st.agents.find((a) => a.isGod);
+          if (god) st.select(god.id);
+          st.requestCommandCenterTab("human");
+        });
       });
       // Only the outline pulses. Keep the board and pins out of the
       // per-frame geometry rebuild, including when demo questions are on.

@@ -1285,10 +1285,12 @@ dialog[data-resident-review] {
 .cth-home dialog[data-demo-board="done"] { --note: #9ccea4; }
 .cth-home dialog[data-demo-board="questions"] { --note: #c99ee8; }
 [data-demo-board]::backdrop { background: #251f2c55; }
-[data-demo-board] header { display: flex; align-items: center; justify-content: space-between; }
+[data-demo-board] header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+[data-demo-board] .board-actions { display: flex; gap: 6px; }
 [data-demo-board] strong { font: bold 16px/1.4 ui-monospace, monospace; }
-[data-demo-board] button { padding: 4px 10px; border: 1px solid; background: #fff; border-radius: 3px; }
+[data-demo-board] button { padding: 4px 10px; border: 1px solid; background: #fff; border-radius: 3px; cursor: pointer; }
 [data-demo-board] small { color: #675957; }
+[data-demo-board] .board-empty { margin: 14px 0 4px; color: #675957; font-size: 13px; }
 [data-demo-board] ul { padding: 0; margin: 12px 0 0; list-style: none; }
 [data-demo-board] li { padding: 8px 0 8px 22px; border-top: 1px solid #e4dbca; }
 [data-demo-board] li::before {

@@ -247,11 +247,12 @@ async function runRendererSuite(rendererName) {
       const heap = await cdp.send('Runtime.getHeapUsage');
       const dom = await cdp.send('Memory.getDOMCounters');
 
-      // Exact live PixiJS instance counts + singleton listener checks
+      // Chrome Headless Shell exposes module exports as accessors through CDP.
+      // Snapshot the bindings as plain values so the constructor probes work there too.
       const { result: pxMod } = await cdp.send('Runtime.evaluate', {
         expression: `(() => {
           const r = performance.getEntriesByType('resource').find(e => e.name.includes('/assets/StationFloor-'));
-          return r ? import(r.name) : null;
+          return r ? import(r.name).then(m => ({ ...m })) : null;
         })()`,
         awaitPromise: true, objectGroup: 'leak-px',
       });
@@ -294,6 +295,11 @@ async function runRendererSuite(rendererName) {
         pixi.whiteGpuKeys = singletons.value.w.g;
         pixi.whiteChange = singletons.value.w.ch;
         await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'leak-px' });
+      }
+
+      // Fail at warm-up rather than after hours of unusable samples.
+      for (const key of ['BindGroup', 'GCManagedHash', 'TextureSource', 'Texture', 'Graphics', 'Text']) {
+        assert.ok(Number.isInteger(pixi[key]), `Missing Pixi counter: ${key}`);
       }
 
       // Detailed Blink / memory-infra dump

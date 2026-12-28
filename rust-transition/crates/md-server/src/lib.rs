@@ -549,12 +549,24 @@ fn build_router_with_origin(
         .layer(TraceLayer::new_for_http())
 }
 
-fn lock_office_data(dir: &std::path::Path) -> anyhow::Result<std::fs::File> {
+struct OfficeDataLock(std::fs::File);
+
+impl Drop for OfficeDataLock {
+    fn drop(&mut self) {
+        // A concurrent fork may keep the descriptor open until exec. Release
+        // ownership at shutdown instead of waiting for the last copy to close.
+        if let Err(error) = self.0.unlock() {
+            tracing::warn!(%error, "failed to unlock Office data on shutdown");
+        }
+    }
+}
+
+fn lock_office_data(dir: &std::path::Path) -> anyhow::Result<OfficeDataLock> {
     std::fs::create_dir_all(dir)?;
     let file = std::fs::File::options().create(true).truncate(false)
         .read(true).write(true).open(dir.join(".office.lock"))?;
     file.try_lock().with_context(|| format!("Cannot acquire Office data lock in {}", dir.display()))?;
-    Ok(file)
+    Ok(OfficeDataLock(file))
 }
 
 pub async fn run_server() -> anyhow::Result<()> {
@@ -822,9 +834,16 @@ mod office_lock_tests {
     fn concurrent_offices_cannot_recover_the_same_data() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let first = super::lock_office_data(&root).unwrap();
+        // A concurrent fork can retain an open descriptor until exec.
+        #[cfg(unix)]
+        let inherited = first.0.try_clone().unwrap();
         assert!(super::lock_office_data(&root).is_err());
         drop(first);
-        drop(super::lock_office_data(&root).unwrap());
+        let second = super::lock_office_data(&root).unwrap();
+        #[cfg(unix)]
+        drop(inherited);
+        assert!(super::lock_office_data(&root).is_err());
+        drop(second);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

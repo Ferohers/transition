@@ -191,6 +191,19 @@ compare longer windows with the same limits. Check the raw deltas as well
 as the pass status. A pass can include small positive growth. Set
 `OFFICE_LEAK_SOAK_SECONDS` to `300` or `3600` to append a mixed-activity soak.
 
+Mixed runs visit Tasks and return Home before each snapshot. Compare logs
+with the same `checkpointRoute` and renderer. The extra navigation is outside
+the tick count. It can change the number of ticks completed in a timed run.
+
+With `OFFICE_LEAK_FOCUS=archive`, each `Archive progress` line includes JSON
+at baseline, every 50 cycles within each window and at each window end.
+`stageMs` totals the six stages over the last `blockCycles` measured cycles,
+including the fixture's waits. Divide by `blockCycles` for means and skip
+the zero-cycle baseline. `snapshotMs` measures sampling separately.
+`runnerRssKiB` and `runnerExternalKiB` describe the Node process, while
+`privKiB` and `v8OldKiB` describe the browser renderer. Keep API calls in
+the fixture's request helper so Playwright releases each response body.
+
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation. It resizes one floor
 through five viewports. On both layouts a pointer click enlarges the floor,

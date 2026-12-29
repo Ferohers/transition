@@ -54,6 +54,28 @@ async function openBridge(t) {
   return { cth: window.cth, window, requests, replies, events, sent };
 }
 
+test('registry watchers and readers share the Office view through archive and reopen', async t => {
+  const { cth, replies, requests, events } = await openBridge(t);
+  const path = '/api/v1/hive/registry?view=office';
+  const archived = { id: 'editor', archived: true, name: 'Editor', role: 'Review', sessionId: 'saved' };
+  const seen = [];
+  const read = async row => {
+    replies.set(path, { agents: { editor: row } });
+    const registry = await cth.hiveRegistry();
+    assert.deepEqual(registry.agents.editor, row);
+    assert.equal(seen.at(-1), registry);
+  };
+  const active = { ...archived, archived: false, residentCreation: { template: 'writer' } };
+  const off = cth.watchHiveRegistry(value => seen.push(value));
+  t.after(off);
+  await read(active);
+  events.emit('hive:agentArchived', { id: 'editor' });
+  await read(archived);
+  events.emit('hive:agentSpawned', { id: 'editor' });
+  await read(active);
+  assert.equal(requests.filter(([, url]) => url === path).length, 3);
+});
+
 test('the task ledger sends an opaque revision and accepts a stamp-only reply', async t => {
   const { cth, replies } = await openBridge(t);
   replies.set('/api/v1/hive/tasks?since=a%2Fb', { stamp: 'a/b' });
@@ -152,7 +174,7 @@ test('forgetting a name requires a saved removal and keeps notification fallback
   await cth.rosterWrite({ removedAgentIds: ['a'] });
   assert.match(await notify(), /Writer/);
   replies.set('/api/v1/roster', { ok: true });
-  replies.set('/api/v1/hive/registry', { agents: { a: { name: 'From registry' } } });
+  replies.set('/api/v1/hive/registry?view=office', { agents: { a: { name: 'From registry' } } });
   await cth.rosterWrite({ removedAgentIds: ['a'] });
   assert.match(await notify(), /From registry/);
 });

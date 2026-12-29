@@ -1,6 +1,36 @@
-// Pure evaluation helpers for the 3-checkpoint (warmup -> A -> B -> C) leak suite.
+// Helpers for the 3-checkpoint (warmup -> A -> B -> C) leak suite.
 // Comparing steady-state window (B -> C) separately from warm-up (A -> B) separates
 // real linear leaks from one-time JIT compilation, pool warm-up, and bounded browser caches.
+
+// Playwright retains each response body until disposal, including full roster reads.
+export async function requestJson(request, url, method, data) {
+  const response = await request.fetch(url.href, { method, data });
+  try {
+    if (!response.ok()) throw new Error(`${method} ${url.pathname} -> ${response.status()}`);
+    if (response.status() !== 204) return await response.json();
+  } finally {
+    await response.dispose();
+  }
+}
+
+// Keep only A, B and C. Intermediate reports share the same sampling path.
+export async function measureWindows(warmups, count, step, checkpoint, interval = count) {
+  for (let i = 0; i < warmups; i++) await step(i);
+  const points = [await checkpoint(0, 0, {})];
+  for (const start of [0, count]) {
+    let stageMs = {};
+    let blockCycles = 0;
+    for (let i = 1; i <= count; i++) {
+      await step(warmups + start + i - 1, stageMs);
+      if (++blockCycles < interval && i < count) continue;
+      const point = await checkpoint(start + i, blockCycles, stageMs);
+      if (i === count) points.push(point);
+      stageMs = {};
+      blockCycles = 0;
+    }
+  }
+  return points;
+}
 
 export function diffSnapshot(from, to) {
   const delta = {};

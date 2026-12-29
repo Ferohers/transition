@@ -1,6 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkScenarioLeaks, diffSnapshot } from './floor-leaks.mjs';
+import { checkScenarioLeaks, diffSnapshot, measureWindows, requestJson } from './floor-leaks.mjs';
+
+test('fixture releases responses after parsing, on invalid JSON and on HTTP errors', async () => {
+  for (const status of [200, 201, 204, 503]) {
+    const events = [];
+    const request = { fetch: async () => ({
+      ok: () => status < 400,
+      status: () => status,
+      async json() {
+        await Promise.resolve();
+        events.push('parsed');
+        if (status === 201) throw new SyntaxError('invalid JSON');
+        return { ok: true };
+      },
+      async dispose() { events.push('disposed'); },
+    }) };
+    const result = requestJson(request, new URL('http://127.0.0.1/api/v1/roster'), 'GET');
+    if (status === 503) await assert.rejects(result, /503/);
+    else if (status === 201) await assert.rejects(result, SyntaxError);
+    else assert.deepEqual(await result, status === 204 ? undefined : { ok: true });
+    const parsed = status === 200 || status === 201;
+    assert.deepEqual(events, parsed ? ['parsed', 'disposed'] : ['disposed']);
+  }
+});
+
+test('Archive counts warmups separately and samples each window boundary only once', async () => {
+  for (const [count, expected] of [
+    [3, [0, 3, 6]],
+    [53, [0, 50, 53, 103, 106]],
+    [500, Array.from({ length: 21 }, (_, i) => i * 50)],
+  ]) {
+    const checkpoints = [];
+    let calls = 0;
+    const points = await measureWindows(6, count, (index, times) => {
+      assert.equal(index, calls++);
+      if (index < 6) assert.equal(times, undefined);
+      else times.add = (times.add ?? 0) + 1;
+    }, (cycles, block, times) => {
+      assert.equal(cycles, calls - 6);
+      assert.equal(times.add ?? 0, block);
+      checkpoints.push(cycles);
+      return cycles;
+    }, 50);
+    assert.deepEqual(points, [0, count, 2 * count]);
+    assert.equal(calls, 6 + 2 * count);
+    assert.deepEqual(checkpoints, expected);
+  }
+});
 
 function snap(overrides = {}) {
   return {

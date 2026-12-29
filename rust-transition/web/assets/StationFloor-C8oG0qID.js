@@ -12210,7 +12210,8 @@ const _AbstractRenderer = class _AbstractRenderer2 extends EventEmitter {
   constructor(config) {
     super();
     this.tick = 0;
-    this.uid = uid("renderer");
+    // A named key keeps each sprite's _gpuData compact across floor remounts.
+    this.uid = "r" + uid("renderer");
     this.runners = /* @__PURE__ */ Object.create(null);
     this.renderPipes = /* @__PURE__ */ Object.create(null);
     this._initOptions = {};

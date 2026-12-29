@@ -502,6 +502,35 @@ async fn browser_roster_writes_only_remove_explicitly_named_agents() {
 }
 
 #[tokio::test]
+async fn office_registry_trims_only_archived_rows_without_changing_history() {
+    let office = TestOffice::with_home();
+    let path = office.root.join("office/hive/registry.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let archived = serde_json::json!({
+        "id":"old", "archived":true, "name":"Editor", "role":"Review", "sessionId":"resume",
+        "status":"stopped", "stopped":true, "sleeping":false, "waking":false, "onHold":true
+    });
+    let mut full = serde_json::json!({
+        "godId":"god", "agents":{
+            "old":archived, "god":{"name":"Lead","cwd":"home"},
+            "sleeping":{"sleeping":true,"archived":false,"residentCreation":{"template":"editor"}},
+            "stopped":{"stopped":true,"capabilities":["review"]}
+        }
+    });
+    full["agents"]["old"]["residentCreation"] = serde_json::json!({"template":"writer"});
+    full["agents"]["old"]["cwd"] = serde_json::json!("work");
+    std::fs::write(&path, full.to_string()).unwrap();
+    let mut expected = full.clone();
+    expected["agents"]["old"] = archived;
+    assert_eq!(
+        office.get("/api/v1/hive/registry?view=office").await,
+        expected
+    );
+    assert_eq!(office.get("/api/v1/hive/registry").await, full);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), full.to_string());
+}
+
+#[tokio::test]
 async fn late_browser_save_cannot_restore_a_forgotten_archive() {
     let office = TestOffice::with_home();
     let mut stale = serde_json::json!({

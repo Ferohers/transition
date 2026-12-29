@@ -1,10 +1,53 @@
-//! Resident identity for permanent additions and legacy name-only questions.
+//! Resident identity for Office, permanent additions and legacy name-only questions.
 use crate::state::AppState;
-use axum::{Json, extract::State};
+use axum::{
+    Json,
+    extract::{Query, State},
+};
 use parking_lot::MutexGuard;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+pub(crate) struct RegistryQuery {
+    view: Option<String>,
+}
+
+pub(crate) async fn registry(
+    State(state): State<AppState>,
+    Query(query): Query<RegistryQuery>,
+) -> Json<Value> {
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        let mut registry = state.hive.lock().registry();
+        // Only trim the tab's snapshot. Role sync and resume still consult archived residents.
+        if query.view.as_deref() == Some("office")
+            && let Some(agents) = registry.get_mut("agents").and_then(Value::as_object_mut)
+        {
+            for agent in agents.values_mut().filter(|a| a["archived"] == true) {
+                if let Some(row) = agent.as_object_mut() {
+                    row.retain(|key, _| {
+                        matches!(
+                            key.as_str(),
+                            "id" | "name"
+                                | "role"
+                                | "archived"
+                                | "sessionId"
+                                | "onHold"
+                                | "status"
+                                | "stopped"
+                                | "sleeping"
+                                | "waking"
+                        )
+                    });
+                }
+            }
+        }
+        Json(registry)
+    })
+    .await
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

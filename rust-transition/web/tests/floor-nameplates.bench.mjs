@@ -62,6 +62,10 @@ async function rendererCleanup() {
   const hash = new ManagedHash({ renderer, type: 'resource' });
   const text = renderer.canvasText;
   try {
+    // A numeric array index reserves unused slots on every new sprite.
+    const probe = [];
+    probe[renderer.uid] = true;
+    if (probe.length) throw Error('Renderer key indexes sparse sprite storage');
     const first = text.getManagedTexture(label);
     const same = first === text.getManagedTexture(label);
     text.decreaseReferenceCount(label.styleKey);
@@ -305,7 +309,7 @@ try {
   assert.equal(await editor.getAttribute('data-plate'), 'brass');
   // Simulate a state event in this disposable renderer only, without waking a worker.
   let editorState = {};
-  await page.route('**/api/v1/hive/registry', async route => {
+  await page.route(url => url.pathname === '/api/v1/hive/registry', async route => {
     const response = await route.fetch();
     const json = await response.json();
     Object.assign(json.agents.editor, editorState);

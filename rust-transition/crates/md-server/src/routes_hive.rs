@@ -48,14 +48,6 @@ struct HiveSendReq {
     from: Option<String>,
 }
 
-async fn hive_registry(State(state): State<AppState>) -> Json<Value> {
-    crate::error::run_blocking_json(move || {
-        state.sync_hive_home();
-        Json(state.hive.lock().registry())
-    })
-    .await
-}
-
 async fn hive_patch_field(
     state: AppState,
     key: &'static str,
@@ -1308,7 +1300,10 @@ pub fn hive_router() -> Router<AppState> {
     Router::new()
         .merge(crate::routes_hive_hooks::hive_hook_control_router())
         .merge(crate::routes_hive_delivery::hive_delivery_router())
-        .route("/api/v1/hive/registry", get(hive_registry))
+        .route(
+            "/api/v1/hive/registry",
+            get(crate::resident_identity::registry),
+        )
         .route("/api/v1/hive/agent/role", post(hive_patch_role))
         .route("/api/v1/hive/agent/goal", post(hive_patch_goal))
         .route("/api/v1/hive/agent/rename", post(hive_rename_agent))

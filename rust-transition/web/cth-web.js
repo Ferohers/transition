@@ -303,8 +303,9 @@ scrubWakeSpamQueues();
     return value;
   }, { maxAge: 20000, idle: data =>
     !data.live.length && !data.preserved?.length && wsClient.eventsConnected() });
+  const registryUrl = '/api/v1/hive/registry?view=office';
   const registrySnapshot = createOfficeSnapshot(async () => {
-    const value = await req('/api/v1/hive/registry');
+    const value = await req(registryUrl);
     if (!value?.agents) throw new Error('Agent registry unavailable');
     return value;
   }, { maxAge: 15000, idle: data => wsClient.eventsConnected() &&
@@ -446,7 +447,7 @@ scrubWakeSpamQueues();
     if (agentNamesRefresh) return agentNamesRefresh;
     agentNamesRefresh = Promise.all([
       startupSnapshots.get('roster').then(recordAgentSnapshot).catch(() => {}),
-      req('/api/v1/hive/registry').then(recordAgentSnapshot).catch(() => {}),
+      req(registryUrl).then(recordAgentSnapshot).catch(() => {}),
     ]).finally(() => {
       agentNamesRefresh = null;
     });

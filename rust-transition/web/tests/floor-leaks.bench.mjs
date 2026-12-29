@@ -7,7 +7,7 @@ import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
-import { checkScenarioLeaks, diffSnapshot } from './floor-leaks.mjs';
+import { checkScenarioLeaks, diffSnapshot, measureWindows, requestJson } from './floor-leaks.mjs';
 
 function disableNetworkTracking() {
   const require = createRequire(import.meta.url);
@@ -58,14 +58,17 @@ async function runRendererSuite(rendererName) {
   try {
     restoreNetwork = disableNetworkTracking();
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-    const api = async (method, path, data) => {
-      const r = await page.request.fetch(new URL('/api/v1/' + path, base).href, { method, data });
-      assert.ok(r.ok(), `${method} ${path} -> ${r.status()}`);
-      return r.json();
-    };
+    const api = (method, path, data) => requestJson(page.request, new URL('/api/v1/' + path, base), method, data);
+    const killPty = id => api('POST', 'pty/kill', { id }).catch(() => {});
+    async function clearQueue(path) {
+      const queue = await api('GET', path).catch(() => null);
+      for (const item of queue?.items ?? []) {
+        await api('DELETE', 'queues/' + encodeURIComponent(item.id)).catch(() => {});
+      }
+    }
     killSpawnedPtys = async () => {
       for (const id of [...spawnedPtys]) {
-        await page.request.fetch(new URL('/api/v1/pty/kill', base).href, { method: 'POST', data: { id } }).catch(() => {});
+        await killPty(id);
         spawnedPtys.delete(id);
       }
     };
@@ -81,10 +84,7 @@ async function runRendererSuite(rendererName) {
     await api('PATCH', 'config', { harnessHome: workspace, onboardingComplete: true, officeTheme: 'office' });
     await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
     // Clear any leftover queue items from a previous renderer pass in the same server process
-    const prevQ = await page.request.fetch(new URL('/api/v1/queues', base).href).then(r => r.json()).catch(() => null);
-    for (const item of prevQ?.items ?? []) {
-      await page.request.fetch(new URL(`/api/v1/queues/${encodeURIComponent(item.id)}`, base).href, { method: 'DELETE' }).catch(() => {});
-    }
+    await clearQueue('queues');
 
     // Seed real tasks and open humanQA questions so Tasks, Inbox, and Ask-Me
     // bell modal render real cards and threads.
@@ -382,24 +382,25 @@ async function runRendererSuite(rendererName) {
       }
     }
 
+    async function archiveCheckpoint(cycles, blockCycles, stageMs) {
+      const start = performance.now();
+      const point = await snapshot();
+      const { v8OldKiB, privKiB, nodes, listeners, canvases } = point;
+      const { rss, external } = process.memoryUsage();
+      console.log('Archive progress', JSON.stringify({
+        renderer: rendererName, cycles, blockCycles, stageMs,
+        snapshotMs: Math.round(performance.now() - start),
+        runnerRssKiB: Math.round(rss / 1024), runnerExternalKiB: Math.round(external / 1024),
+        v8OldKiB, privKiB, nodes, listeners, canvases,
+      }));
+      return point;
+    }
+
     const allFailures = [];
     async function runScenario(name, warmupCount, count, fn, limits = {}) {
-      for (let i = 0; i < warmupCount; i++) await fn(i);
-      const a = await snapshot();
-      async function runWindow(start) {
-        for (let i = 0; i < count; i++) {
-          await fn(warmupCount + start + i);
-          if (focus === 'archive' && (i + 1) % 50 === 0) {
-            const {v8OldKiB, nodes, listeners, canvases} = await snapshot();
-            console.log('Archive progress', {cycles: start + i + 1, v8OldKiB, nodes, listeners, canvases});
-          }
-        }
-      }
-      await runWindow(0);
-      const b = await snapshot();
-      await runWindow(count);
-      const c = await snapshot();
-
+      const report = focus === 'archive';
+      const [a, b, c] = await measureWindows(warmupCount, count, fn,
+        report ? archiveCheckpoint : snapshot, report ? 50 : count);
       const failures = checkScenarioLeaks(name, count, a, b, c, limits);
       printResult(failures.length ? 'FAIL' : 'PASS', `${name} (${count}×2)`, a, b, c, failures);
       allFailures.push(...failures);
@@ -641,7 +642,13 @@ async function runRendererSuite(rendererName) {
       const archiveCycles = focus === 'archive' ? cyclesPerWindow : Math.max(3, Math.floor(cyclesPerWindow * 0.75));
       // 12. Agent heavy scrollback (no clear) -> UI Archive disposal (exercises disposeTerminal & CoreBrowserService)
       const seedIds = new Set(seedAgents.map(a => a.id));
-      await runScenario('12. Agent heavy scrollback -> UI Archive', focus === 'archive' ? 6 : 2, archiveCycles, async (idx) => {
+      await runScenario('12. Agent heavy scrollback -> UI Archive', focus === 'archive' ? 6 : 2, archiveCycles, async (idx, stageMs) => {
+        let last = performance.now();
+        const mark = stage => {
+          const now = performance.now();
+          if (stageMs) stageMs[stage] = (stageMs[stage] ?? 0) + Math.round(now - last);
+          last = now;
+        };
         const addBtn = page.locator('[data-add-agent]').first();
         await addBtn.waitFor({ timeout: 10000 });
         await addBtn.click();
@@ -661,10 +668,12 @@ async function runRendererSuite(rendererName) {
           return [...document.querySelectorAll('[data-agent-nav]')].map(e => e.getAttribute('data-agent-nav')).find(r => r && !set.has(r)) || null;
         }, [...seedIds]);
         assert.ok(id, `newly added agent id found on archive cycle ${idx}`);
+        mark('addAgent');
 
         const rosterNow = await api('GET', 'roster');
+        mark('readRoster');
         const ptyId = rosterNow?.agents?.find(a => a.id === id)?.ptyId || `pty-${id}`;
-        await page.request.fetch(new URL('/api/v1/pty/kill', base).href, { method: 'POST', data: { id: ptyId } }).catch(() => {});
+        await killPty(ptyId);
         const sp = await api('POST', 'pty/spawn', {
           id: ptyId, cwd: workspace, command: '/bin/sh',
           args: ['-c', 'stty -echo raw 2>/dev/null; exec /bin/cat'], cols: 100, rows: 30,
@@ -679,6 +688,7 @@ async function runRendererSuite(rendererName) {
         await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 10000 });
         await page.waitForTimeout(100);
 
+        mark('openTerminal');
         // Stream 6,000 real ANSI lines (~22 MiB scrollback) WITHOUT clearing
         for (let off = 0; off < 6000; off += 1000) {
           let buf = '';
@@ -689,6 +699,7 @@ async function runRendererSuite(rendererName) {
         }
         await page.waitForTimeout(250);
 
+        mark('writeOutput');
         // Archive via real UI sidebar right-click menu -> Archive -> Confirm
         await navRow.click({ button: 'right' });
         const archItem = page.getByRole('menuitem', { name: /archive/i }).first();
@@ -699,14 +710,13 @@ async function runRendererSuite(rendererName) {
         await confirmDlg.getByRole('button', { name: /archive/i }).last().click();
         await navRow.waitFor({ state: 'hidden', timeout: 10000 });
         spawnedPtys.delete(ptyId);
+        mark('archive');
 
         // Cancel unconsumed /usr/bin/false bootstrap queue items for the archived test agent
-        const qRes = await page.request.fetch(new URL(`/api/v1/agents/${encodeURIComponent(id)}/queue`, base).href).then(r => r.json()).catch(() => null);
-        for (const item of qRes?.items ?? []) {
-          await page.request.fetch(new URL(`/api/v1/queues/${encodeURIComponent(item.id)}`, base).href, { method: 'DELETE' }).catch(() => {});
-        }
+        await clearQueue(`agents/${encodeURIComponent(id)}/queue`);
         await goScreen('home');
         await page.waitForTimeout(150);
+        mark('cleanup');
       }, { v8OldKiBPerCycle: 50, blinkLvKiBPerCycle: 70 });
       await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
       await waitHomeReady(page);
@@ -845,51 +855,48 @@ async function runRendererSuite(rendererName) {
           const { blinkTypes: _bt, ...compact } = snap;
           appendFileSync(soakLogPath, JSON.stringify({
             ts: new Date().toISOString(), renderer: rendererName, label, elapsedSec: Math.round(elapsedMs / 1000),
-            ticks, pageErrors: pageErrors.length, ...compact,
+            ticks, checkpointRoute: 'tasks-home', pageErrors: pageErrors.length, ...compact,
           }) + '\n');
         }
       };
 
-      let t0 = 0;
-      let nextCheckpointAt = 0;
+      // A closed picker and a screen change can leave different sets of mounted
+      // canvases. Take every sample on the same route without reloading the page.
+      let t0;
+      async function soakCheckpoint(label) {
+        await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+        await goScreen('tasks');
+        await page.getByRole('button', { name: 'New task', exact: true }).first().waitFor({ timeout: 5000 });
+        await goScreen('home');
+        const point = await snapshot();
+        t0 ??= Date.now();
+        logSoakPoint(label, Date.now() - t0, iter, point);
+        return point;
+      }
+
       const runSoakHalf = async (halfLabel) => {
         const start = Date.now();
+        let nextCheckpointAt = start + checkpointMs;
         let steps = 0;
         while ((Date.now() - start) < halfMs || steps < 10) {
           await runSoakStep();
           steps++;
           const now = Date.now();
           if (now >= nextCheckpointAt && (start + halfMs - now) > 15_000) {
-            await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-            await page.waitForTimeout(180);
-            const pt = await snapshot();
-            logSoakPoint(halfLabel, Date.now() - t0, iter, pt);
+            await soakCheckpoint(halfLabel);
             nextCheckpointAt = Date.now() + checkpointMs;
           }
         }
-        await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-        await page.waitForTimeout(180);
         return steps;
       };
 
       // Warm up one full cycle of every soak path (iter 1..17) before t=0 checkpoint A
       for (let w = 0; w < 17; w++) await runSoakStep();
-      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-      await page.waitForTimeout(180);
-
-      t0 = Date.now();
-      const s0 = await snapshot();
-      logSoakPoint('A(start)', 0, iter, s0);
-      nextCheckpointAt = Date.now() + checkpointMs;
-
+      const s0 = await soakCheckpoint('A(start)');
       const steps1 = await runSoakHalf('W1');
-      const sMid = await snapshot();
-      logSoakPoint('B(mid)  ', Date.now() - t0, iter, sMid);
-      nextCheckpointAt = Date.now() + checkpointMs;
-
+      const sMid = await soakCheckpoint('B(mid)  ');
       const steps2 = await runSoakHalf('W2');
-      const sEnd = await snapshot();
-      logSoakPoint('C(end)  ', Date.now() - t0, iter, sEnd);
+      const sEnd = await soakCheckpoint('C(end)  ');
       await killSpawnedPtys();
 
       const cycles = Math.min(steps1, steps2);

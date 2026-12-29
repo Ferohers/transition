@@ -114,6 +114,49 @@ test('a server-seeded PTY suppresses exactly one duplicate boot submission', asy
   ]);
 });
 
+test('only the current live PTY can suppress a duplicate boot seed', async t => {
+  const { cth, replies, events } = await openBridge(t);
+  const seed = id => cth.submitToPty({ ptyId: id, source: 'seed', text: 'First turn' });
+  for (const id of ['pty-one', 'pty-two', 'pty-three', 'pty-four']) await cth.spawnPty({ id });
+  events.emit('hive:agentArchived', { id: 'one' });
+  await cth.killPty('pty-two');
+  replies.set('/api/v1/pty/spawn', { ok: true, resumed: true });
+  await cth.spawnPty({ id: 'pty-three' });
+  replies.set('/api/v1/pty/kill', { ok: false });
+  await cth.killPty('pty-four');
+  for (const id of ['pty-one', 'pty-two', 'pty-three']) {
+    assert.deepEqual((await seed(id)).result, { ok: true, outcome: 'submitted' }, id);
+  }
+  assert.equal((await seed('pty-four')).result.serverHandled, true);
+});
+
+test('forgetting a name requires a saved removal and keeps notification fallback available', async t => {
+  const { cth, events, replies } = await openBridge(t);
+  const titles = [];
+  const previous = globalThis.Notification;
+  t.after(() => { if (previous === undefined) delete globalThis.Notification; else globalThis.Notification = previous; });
+  globalThis.Notification = class {
+    static permission = 'granted';
+    constructor(title) { titles.push(title); }
+  };
+  events.emit('config:changed', { notifications: true });
+  const notify = async () => {
+    events.emit('control:toolApprovalPending', { agentId: 'a' });
+    await setImmediate();
+    return titles.pop();
+  };
+  const agent = { id: 'a', name: 'Writer' };
+  await cth.rosterWrite({ archived: [agent] });
+  assert.match(await notify(), /Writer/);
+  replies.set('/api/v1/roster', { ok: false });
+  await cth.rosterWrite({ removedAgentIds: ['a'] });
+  assert.match(await notify(), /Writer/);
+  replies.set('/api/v1/roster', { ok: true });
+  replies.set('/api/v1/hive/registry', { agents: { a: { name: 'From registry' } } });
+  await cth.rosterWrite({ removedAgentIds: ['a'] });
+  assert.match(await notify(), /From registry/);
+});
+
 test('a returning tab probes the socket and replaces startup queues with the server snapshot', async t => {
   const { cth, window, events, sent } = await openBridge(t);
   assert.deepEqual(cth.serverQueuesSync(), { god: [queued] });

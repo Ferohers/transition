@@ -31,6 +31,52 @@ export function isStoppedAgent(agent) {
   return agent?.stopped === true || agent?.status === 'stopped';
 }
 
+// Keep the in-memory archive as small as the saved roster.
+export function rosterAgent({ recentAssistantText, recentTextTs, blockReason, contextTokens, contextLimit, seedPrompt, exit, ...rest }) {
+  return rest;
+}
+
+export function archivedAgent(agent) {
+  return Object.assign(rosterAgent(agent), {
+    archived: true, status: 'idle', action: 'archived',
+    ptyId: undefined, carrying: undefined, currentStation: undefined,
+  });
+}
+
+const RAIL_SEEN_KEY = 'cth.proRail.seen';
+let seen;
+
+export function railSeen() {
+  if (seen) return seen;
+  seen = { opened: {}, done: {} };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(RAIL_SEEN_KEY) || 'null');
+    if (saved?.opened && typeof saved.opened === 'object') {
+      for (const [id, at] of Object.entries(saved.opened)) if (typeof at === 'string') seen.opened[id] = at;
+    }
+    if (saved?.done && typeof saved.done === 'object') {
+      for (const [id, ids] of Object.entries(saved.done)) {
+        if (Array.isArray(ids)) seen.done[id] = ids.filter(value => typeof value === 'string');
+      }
+    }
+  } catch {}
+  return seen;
+}
+
+export function writeRailSeen(next) {
+  seen = next;
+  try { window.localStorage.setItem(RAIL_SEEN_KEY, JSON.stringify(next)); } catch {}
+}
+
+export function forgetRailSeen(id) {
+  const current = railSeen();
+  if (!(id in current.opened || id in current.done)) return;
+  // A new opened object also invalidates an in-flight mail lookup.
+  const { [id]: lastVisit, ...opened } = current.opened;
+  const { [id]: completed, ...done } = current.done;
+  writeRailSeen({ opened, done });
+}
+
 // Preserve a known crash or exit time. A server stop without a local
 // exit event uses the same undated verdict as other restored terminals.
 export function stoppedRowPatch(agent) {

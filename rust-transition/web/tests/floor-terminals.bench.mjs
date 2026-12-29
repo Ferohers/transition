@@ -46,8 +46,21 @@ try {
   });
   // Finish Office asset loading and the first xterm initialization before
   // taking a baseline. Otherwise the page can grow during the first sample.
+  // Force one failed WebGL attachment even on GPU hosts. Console handles
+  // keep logged Error objects alive after the terminal is disposed.
+  const [fallback] = await Promise.all([
+    page.waitForEvent('console', msg => msg.type() === 'warning' && msg.text().startsWith('[terminal] webgl renderer unavailable')),
+    page.evaluate(async () => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+        return kind === 'webgl2' ? null : get.call(this, kind, ...args);
+      };
+      try { await window.step('open', 1); }
+      finally { HTMLCanvasElement.prototype.getContext = get; }
+    }),
+  ]);
+  assert.match(await fallback.args()[1].jsonValue(), /WebGL2 not supported/);
   await page.evaluate(async () => {
-    await window.step('open', 1);
     await window.step('output', 1, 1000);
     await window.step('archive', 1);
     await document.fonts.ready;

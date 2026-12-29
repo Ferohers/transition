@@ -148,7 +148,7 @@ import {
   isVmEngine,
   shouldAutoOpenHive, onboardingTransition,
   contextPoller, rowIsDown, runningAgent, exitDetail, isStoppedAgent, isSleepingAgent, stoppedRowPatch, newerExit,
-  groupAgentsByProject,
+  groupAgentsByProject, railSeen, writeRailSeen,
   startedRowPatch,
   createModelSelectionHelpers,
 } from "../src/office-agent-policy.js";
@@ -12929,7 +12929,7 @@ function leaseWebglRenderer(entry) {
     } catch {
     }
     entry.webgl = void 0;
-    console.warn("[terminal] webgl renderer unavailable, using DOM renderer:", e);
+    console.warn("[terminal] webgl renderer unavailable, using DOM renderer:", String(e));
   }
 }
 function webglContextOf(term) {
@@ -40092,39 +40092,6 @@ ${t2.description ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }
-const RAIL_SEEN_KEY = "cth.proRail.seen";
-function emptyRailSeen() {
-  return { opened: {}, done: {} };
-}
-function readRailSeen() {
-  try {
-    const raw2 = window.localStorage.getItem(RAIL_SEEN_KEY);
-    if (!raw2) return emptyRailSeen();
-    return parseRailSeen(JSON.parse(raw2));
-  } catch {
-    return emptyRailSeen();
-  }
-}
-function writeRailSeen(seen2) {
-  try {
-    window.localStorage.setItem(RAIL_SEEN_KEY, JSON.stringify(seen2));
-  } catch {
-  }
-}
-function parseRailSeen(v2) {
-  const out = emptyRailSeen();
-  if (!v2 || typeof v2 !== "object") return out;
-  const o = v2;
-  if (o.opened && typeof o.opened === "object") {
-    for (const [k2, at2] of Object.entries(o.opened)) if (typeof at2 === "string") out.opened[k2] = at2;
-  }
-  if (o.done && typeof o.done === "object") {
-    for (const [k2, ids] of Object.entries(o.done)) {
-      if (Array.isArray(ids)) out.done[k2] = ids.filter((x) => typeof x === "string");
-    }
-  }
-  return out;
-}
 function doneStampOf(t2) {
   for (const at2 of [t2.doneAt, t2.completedAt, t2.updatedAt]) {
     if (!at2) continue;
@@ -40297,13 +40264,8 @@ function previewLine(body2, maxChars = 120) {
 function api$2() {
   return typeof window === "undefined" ? void 0 : window.cth;
 }
-let seen$1 = null;
 let seenVersion = 0;
 const seenSubs = /* @__PURE__ */ new Set();
-function marks$1() {
-  if (!seen$1) seen$1 = readRailSeen();
-  return seen$1;
-}
 function subscribeSeen(cb) {
   seenSubs.add(cb);
   return () => {
@@ -40312,11 +40274,10 @@ function subscribeSeen(cb) {
 }
 function useRailSeen() {
   reactExports.useSyncExternalStore(subscribeSeen, () => seenVersion, () => seenVersion);
-  return marks$1();
+  return railSeen();
 }
 function markAgentOpened(agentId, agentName) {
-  seen$1 = markOpened(marks$1(), agentId, agentName, readTaskLedger() ?? []);
-  writeRailSeen(seen$1);
+  writeRailSeen(markOpened(railSeen(), agentId, agentName, readTaskLedger() ?? []));
   seenVersion++;
   seenSubs.forEach((f) => f());
   if (mail[agentId]) {
@@ -40340,9 +40301,9 @@ function refreshMail() {
   if (mailInflight) return mailInflight;
   const a = api$2();
   if (!a?.hiveHumanMailSince) return Promise.resolve();
-  const opened = marks$1().opened;
+  const opened = railSeen().opened;
   mailInflight = a.hiveHumanMailSince(opened).then((got) => {
-    if (marks$1().opened !== opened) return;
+    if (railSeen().opened !== opened) return;
     const next = got && typeof got === "object" ? got : {};
     if (JSON.stringify(next) === JSON.stringify(mail)) return;
     mail = next;
@@ -40350,7 +40311,7 @@ function refreshMail() {
   }).catch(() => {
   }).finally(() => {
     mailInflight = null;
-    if (marks$1().opened !== opened) void refreshMail();
+    if (railSeen().opened !== opened) void refreshMail();
   });
   return mailInflight;
 }
@@ -40620,17 +40581,21 @@ function RowMenu({ at: at2, items, onClose }) {
     const onKey = (e) => {
       if (e.key === "Escape") onClose();
     };
+    // Terminal output can scroll while the agent row stays in place.
+    const onScroll = (e) => {
+      if (!at2.anchor || !(e.target instanceof Element) || e.target.contains(at2.anchor)) onClose();
+    };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onClose);
     return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onClose, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onClose);
     };
-  }, [onClose]);
+  }, [at2.anchor, onClose]);
   return reactDomExports.createPortal(
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
@@ -49707,7 +49672,7 @@ function AgentRowBody({ agent, active, onSelect, onGo, residentLabel }) {
     e.preventDefault();
     e.stopPropagation();
     tip.close();
-    setMenu({ x: e.clientX, y: e.clientY });
+    setMenu({ x: e.clientX, y: e.clientY, anchor: e.currentTarget });
     void window.cth.controlSnapshot?.(agent.id).then((sn) => setMenu((m) => m ? { ...m, paused: !!sn?.paused } : m)).catch(() => {
     });
   };

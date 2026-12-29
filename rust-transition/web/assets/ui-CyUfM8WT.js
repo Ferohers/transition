@@ -3,7 +3,7 @@ import { floorDemoEnabled } from "../src/office-events.js";
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
 import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation, i as i18nInstance, o as resolveGodName$1 } from "./index-ChdtDDPz.js";
 import { defaultProvider } from "../src/provider-capabilities.js";
-import { phaseLabel, agentMissingPty, isSleepingAgent, isStoppedAgent, stoppedRowPatch, newerExit } from "../src/office-agent-policy.js";
+import { phaseLabel, agentMissingPty, isSleepingAgent, isStoppedAgent, stoppedRowPatch, newerExit, rosterAgent, archivedAgent, forgetRailSeen } from "../src/office-agent-policy.js";
 import {
   isAgentProvider,
   normalizeAgentProvider,
@@ -3522,14 +3522,9 @@ try {
   if (!NO_ROSTER_WRITES) window.addEventListener("beforeunload", flushRosterNow);
 } catch {
 }
-function slimAgents(agents) {
-  return agents.map(({ recentAssistantText, recentTextTs, blockReason, contextTokens, contextLimit, seedPrompt, exit, ...rest }) => {
-    return rest;
-  });
-}
 function persistAgents(agents, selectedId) {
   if (NO_ROSTER_WRITES) return;
-  const slim = slimAgents(agents);
+  const slim = agents.map(rosterAgent);
   try {
     window.localStorage.setItem(LS_AGENTS, JSON.stringify(slim));
     window.localStorage.setItem(LS_SELECTED, selectedId ?? "");
@@ -3594,7 +3589,7 @@ function loadPersistedAgents() {
 }
 function persistArchived(archived) {
   if (NO_ROSTER_WRITES) return;
-  const slim = slimAgents(archived);
+  const slim = archived.map(rosterAgent);
   try {
     window.localStorage.setItem(LS_ARCHIVED, JSON.stringify(slim));
   } catch {
@@ -3797,9 +3792,9 @@ const initialArchivedAgents = OFFICE_WINDOW.readsRoster ? loadPersistedArchived(
 const initialRestorableAgents = OFFICE_WINDOW.readsRoster ? loadPersistedRestorable() : [];
 const initialSelectedId = OFFICE_WINDOW.readsRoster ? loadPersistedSelectedId(initialAgents) : null;
 const initialQueues = OFFICE_WINDOW.readsRoster ? loadPersistedQueues() : OFFICE_WINDOW.office !== null && !IS_IDE_WINDOW ? loadOfficeQueues(OFFICE_WINDOW.office) : {};
-rosterMirror.agents = slimAgents(initialAgents);
-rosterMirror.archived = slimAgents(initialArchivedAgents);
-rosterMirror.restorable = slimAgents(initialRestorableAgents);
+rosterMirror.agents = initialAgents.map(rosterAgent);
+rosterMirror.archived = initialArchivedAgents.map(rosterAgent);
+rosterMirror.restorable = initialRestorableAgents.map(rosterAgent);
 rosterMirror.queues = initialQueues;
 rosterMirror.selectedId = initialSelectedId;
 if (useLocalFallback && rosterMirror.agents.length + rosterMirror.archived.length + rosterMirror.restorable.length > 0) {
@@ -3952,16 +3947,7 @@ const useStore = create((set2, get) => ({
     const target = s.agents.find((a) => a.id === id);
     if (!target) return s;
     const agents = s.agents.filter((a) => a.id !== id);
-    const archivedEntry = {
-      ...target,
-      archived: true,
-      ptyId: void 0,
-      status: "idle",
-      action: "archived",
-      carrying: void 0,
-      currentStation: void 0
-    };
-    const archivedAgents = [...s.archivedAgents.filter((a) => a.id !== id), archivedEntry];
+    const archivedAgents = [...s.archivedAgents.filter((a) => a.id !== id), archivedAgent(target)];
     const restorableAgents = s.restorableAgents.filter((a) => a.id !== id);
     const { [id]: _feedGone, ...feeds } = s.feeds;
     const { [id]: _queueGone, ...messageQueues } = s.messageQueues;
@@ -3975,6 +3961,7 @@ const useStore = create((set2, get) => ({
   }),
   removeArchivedAgent: (id) => set2((s) => {
     if (!s.archivedAgents.some((a) => a.id === id)) return s;
+    forgetRailSeen(id);
     if (OFFICE_WINDOW.office !== null) forgetArchived(OFFICE_WINDOW.office, id);
     const archivedAgents = s.archivedAgents.filter((a) => a.id !== id);
     if (!NO_ROSTER_WRITES) pendingRosterRemovals.set(id, {});
@@ -3982,15 +3969,7 @@ const useStore = create((set2, get) => ({
     return { archivedAgents };
   }),
   retireRestorable: (ids) => set2((s) => {
-    const next = retireRestorableLists(s.restorableAgents, s.archivedAgents, ids, (a) => ({
-      ...a,
-      archived: true,
-      ptyId: void 0,
-      status: "idle",
-      action: "archived",
-      carrying: void 0,
-      currentStation: void 0
-    }));
+    const next = retireRestorableLists(s.restorableAgents, s.archivedAgents, ids, archivedAgent);
     if (!next) return s;
     persistRestorable(next.restorable);
     persistArchived(next.archived);

@@ -105,6 +105,7 @@ scrubWakeSpamQueues();
         registrySnapshot.invalidate();
       }
       if (channel === 'hive:agentSpawned' || channel === 'hive:agentArchived') ptySnapshot.invalidate();
+      if (channel === 'hive:agentArchived' && payload?.id) serverSeededPtys.delete(`pty-${payload.id}`);
       if (channel === 'roster:updated' || channel === 'hive:registryChanged' || channel === 'hive:agentHold') {
         registrySnapshot.invalidate();
       }
@@ -721,6 +722,7 @@ scrubWakeSpamQueues();
         const result = await res.json();
         if (result.ok && seq > savedRosterSeq) {
           startupSnapshots.invalidate('roster');
+          for (const id of snap.removedAgentIds ?? []) if (!newLooks.has(id)) agentNames.delete(id);
           savedRosterSeq = seq;
           rosterLooks = newLooks;
           rosterDurable = newDurable;
@@ -751,8 +753,9 @@ scrubWakeSpamQueues();
         if (opts?.hive?.residentAddition) registrySnapshot.invalidate();
         ptySnapshot.invalidate();
       }
-      if (res?.ok && res.seedPrompt && typeof opts?.id === 'string') {
-        serverSeededPtys.add(opts.id);
+      if (res?.ok && typeof opts?.id === 'string') {
+        if (res.seedPrompt) serverSeededPtys.add(opts.id);
+        else serverSeededPtys.delete(opts.id);
       }
       if (res?.ok && missingCliByPty.delete(opts?.id)) {
         emitLocal(`pty:cliMissing:${opts.id}`, null);
@@ -765,7 +768,10 @@ scrubWakeSpamQueues();
     redrawPty: (id) => req('/api/v1/pty/redraw', { method: 'POST', body: JSON.stringify({ id }) }).then((r) => r || { ok: false }),
     killPty: async (id) => {
       const result = await req('/api/v1/pty/kill', { method: 'POST', body: JSON.stringify({ id }) });
-      if (result?.ok) ptySnapshot.invalidate();
+      if (result?.ok) {
+        serverSeededPtys.delete(id);
+        ptySnapshot.invalidate();
+      }
       return result || { ok: false, error: 'kill failed' };
     },
     listPtys: ({ maxAgeMs, background } = {}) =>

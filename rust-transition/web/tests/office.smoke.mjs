@@ -1378,7 +1378,16 @@ async function checkCleanRosterUnload(page) {
 }
 
 async function checkAgentDetails(page) {
-  await page.locator('[data-agent-nav="office-smoke-agent"]').click({ timeout: 5000 });
+  const row = page.locator('[data-agent-nav="office-smoke-agent"]');
+  await row.click({ timeout: 5000 });
+  // Terminal output scrolls independently of the row that opened the menu.
+  const archive = page.locator('[data-rail-menu] [data-menu-item="archive"]');
+  await row.click({ button: 'right' });
+  await archive.waitFor({ timeout: 5000 });
+  await page.locator('.xterm-viewport').first().dispatchEvent('scroll', { bubbles: false });
+  assert.ok(await archive.isVisible(), 'Terminal scrolling must leave Archive open');
+  await page.locator('[data-sidebar-scroll]').dispatchEvent('scroll', { bubbles: false });
+  await archive.waitFor({ state: 'hidden', timeout: 5000 });
   const toggle = page.locator('[data-agent-details-toggle]');
   const panel = page.locator('[data-agent-details]');
   await toggle.waitFor({ timeout: 5000 });
@@ -1460,11 +1469,12 @@ async function checkTaskBoardWindow(page) {
       }
     });
     assert.deepEqual(layout, { states: 1, reserved: true }, 'Board columns and card positions settle after a resize');
-    const title = `Board fixture task ${ids.indexOf(offscreen)}`;
+    const index = ids.indexOf(offscreen);
+    const title = `Board fixture task ${index}`;
     await search.fill(title);
     await board.locator(`[data-task-card="${offscreen}"]`).click();
     const popup = page.getByRole('dialog').filter({ hasText: title });
-    await popup.getByText('Board task details', { exact: true }).waitFor();
+    await popup.getByText(index < 5 ? 'Board gutter fixture' : 'Board task details', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await popup.waitFor({ state: 'hidden' });
     await api(page, 'PATCH', `hive/tasks/${offscreen}`, { status: 'done' });
@@ -1479,6 +1489,12 @@ async function checkTaskBoardWindow(page) {
       assert.equal(await create.evaluate(el => getComputedStyle(el).order), '0');
       assert.match(await board.evaluate(el => getComputedStyle(el).scrollSnapType, undefined, { timeout: 5000 }), /^x( proximity)?$/);
       assert.ok(await board.evaluate(el => el.scrollWidth > el.clientWidth));
+      assert.ok(await board.evaluate(el => {
+        const scroller = el.parentElement;
+        scroller.scrollLeft = scroller.scrollWidth;
+        const right = scroller.getBoundingClientRect().left + scroller.clientLeft + scroller.clientWidth;
+        return el.lastElementChild.getBoundingClientRect().right <= right + 1;
+      }), 'The last task column scrolls fully into view');
     } finally {
       await page.setViewportSize(viewport);
     }

@@ -112,12 +112,7 @@
 /* Measuring task cards can remove the vertical scrollbar. Keep the same
    column widths so that measurement doesn't invalidate its own result. */
 [data-office-pane="tasks"] div:has(> [data-task-board]) {
-  scrollbar-gutter: stable;
-}
-@supports not (scrollbar-gutter: stable) {
-  [data-office-pane="tasks"] div:has(> [data-task-board]) {
-    overflow-y: scroll !important;
-  }
+  overflow-y: scroll !important;
 }
 
 /* Measure the pane since the Office rail can be resized independently. */

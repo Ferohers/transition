@@ -2,6 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { phasePatch, phaseLabel } from '../src/office-agent-policy.js';
 
+test('archiving keeps reopen settings and drops live session data without changing the active row', async () => {
+  const { archivedAgent, rosterAgent } = await import('../src/office-agent-policy.js');
+  const settings = { id: 'a', name: 'Author', cwd: '/project', model: 'chosen', provider: 'opencode',
+    agentFile: 'author', capabilities: ['files'], worktreePath: '/work', command: 'opencode' };
+  const active = { ...settings, ptyId: 'pty-a', carrying: 'cup', currentStation: 'desk' };
+  const row = Object.freeze({ ...active, recentAssistantText: 'output', recentTextTs: 3, seedPrompt: 'start',
+    blockReason: 'hold', contextTokens: 20, contextLimit: 50, exit: { at: 1 } });
+  assert.deepEqual(rosterAgent(row), active);
+  const archived = archivedAgent(row);
+  assert.deepEqual(JSON.parse(JSON.stringify(archived)), { ...settings, archived: true, status: 'idle', action: 'archived' });
+  assert.deepEqual(archivedAgent(archived), archived);
+});
+
+test('forgetting a resident clears only their sidebar markers, including after reload', async t => {
+  const { railSeen, forgetRailSeen } = await import('../src/office-agent-policy.js?forget');
+  let saved = JSON.stringify({ opened: { a: 'first', b: 'second' }, done: { a: ['a1'], b: ['b1'] } });
+  const previous = globalThis.window;
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  globalThis.window = { localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } } };
+  const before = railSeen();
+  forgetRailSeen('a');
+  const expected = { opened: { b: 'second' }, done: { b: ['b1'] } };
+  assert.notEqual(railSeen().opened, before.opened);
+  assert.deepEqual(railSeen(), expected);
+  assert.deepEqual((await import('../src/office-agent-policy.js?reload')).railSeen(), expected);
+});
+
 test('roster stops preserve the same exit word and time as the sidebar', async () => {
   const { stoppedRowPatch, startedRowPatch } = await import('../src/office-agent-policy.js');
   for (const verdict of ['crashed', 'finished', 'stopped']) {

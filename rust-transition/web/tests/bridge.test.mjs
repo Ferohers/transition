@@ -6,11 +6,11 @@ const queued = { id: 'note/1', text: 'Draft' };
 
 // Give each test its own module instance, startup snapshot and in-memory
 // transports. Importing the bridge also installs a fetch wrapper and timers.
-async function openBridge(t) {
+async function openBridge(t, roster = null) {
   const requests = [];
   const sent = [];
   let events;
-  const startup = { info: { resetEpoch: 1 }, config: {}, roster: null, queues: { god: [queued] } };
+  const startup = { info: { resetEpoch: 1 }, config: {}, roster, queues: { god: [queued] } };
   const replies = new Map([
     ['/api/v1/startup', startup],
     ['/api/v1/diagnostics/blockers?markSeen=true', { blockers: [] }],
@@ -53,6 +53,54 @@ async function openBridge(t) {
   assert.equal(await officeReady, true);
   return { cth: window.cth, window, requests, replies, events, sent };
 }
+
+test('roster comparisons reuse long strings and still detect nested edits across lists', async t => {
+  const description = 'Review the release. '.repeat(60);
+  const agent = { id: 'a', description, capabilities: ['edit'], appearanceByTheme: { office: 'blue' } };
+  const { cth, requests } = await openBridge(t, { agents: [agent] });
+  const stringify = t.mock.method(JSON, 'stringify');
+  cth.rosterReadSync();
+  await cth.rosterWrite({ archived: [agent] });
+  assert.deepEqual(requests.at(-1)[2], { archived: [agent], agentChanges: {}, lookChanges: {} });
+  agent.capabilities.push('read');
+  agent.appearanceByTheme.office = 'red';
+  await cth.rosterWrite({ restorable: [agent] });
+  assert.deepEqual(requests.at(-1)[2].agentChanges, { a: ['capabilities'] });
+  assert.deepEqual(requests.at(-1)[2].lookChanges, { a: ['appearanceByTheme'] });
+  assert.ok(!stringify.mock.calls.some(call => call.arguments[0] === description));
+});
+
+test('roster comparisons distinguish text, structured data, null and missing fields', async t => {
+  const { cth, requests } = await openBridge(t);
+  const agent = { id: 'a' };
+  for (const goal of ['null', null, '\0null', '[]', [], '\0[]', 'false', false, '', undefined]) {
+    agent.goal = goal;
+    await cth.rosterWrite({ agents: [agent] });
+    assert.deepEqual(requests.at(-1)[2].agentChanges, { a: ['goal'] });
+    await cth.rosterWrite({ agents: [structuredClone(agent)] });
+    assert.deepEqual(requests.at(-1)[2].agentChanges, {});
+  }
+});
+
+test('failed and late roster saves cannot replace the latest saved field values', async t => {
+  const { cth, requests, replies } = await openBridge(t);
+  const save = description => cth.rosterWrite({ agents: [{ id: 'a', description }] });
+  const path = '/api/v1/roster';
+  const delayed = Promise.withResolvers();
+  replies.set(path, delayed.promise);
+  const first = save('first');
+  replies.set(path, { ok: true });
+  await save('second');
+  delayed.resolve({ ok: true });
+  await first;
+  await save('second');
+  assert.deepEqual(requests.at(-1)[2].agentChanges, {});
+  replies.set(path, { ok: false });
+  await save('third');
+  replies.set(path, { ok: true });
+  await save('third');
+  assert.deepEqual(requests.at(-1)[2].agentChanges, { a: ['description'] });
+});
 
 test('registry watchers and readers share the Office view through archive and reopen', async t => {
   const { cth, replies, requests, events } = await openBridge(t);

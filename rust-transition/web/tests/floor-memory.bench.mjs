@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { heapDetails, runGrowth } from './floor-growth.mjs';
+import { waitForFloor } from './floor-ready.mjs';
 import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -119,8 +120,7 @@ try {
     const { pathname } = new URL(request.url());
     if (Object.hasOwn(paths, pathname)) paths[pathname]++;
   });
-  await page.goto(base.href);
-  await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 8);
+  await waitForFloor(page, errors, { url: base.href });
   await page.evaluate(countWrites => {
     if (!performance.getEntriesByType('resource').some(r => r.name.includes('/assets/CanvasRenderer-'))) {
       throw Error('Expected the Canvas2D floor renderer');

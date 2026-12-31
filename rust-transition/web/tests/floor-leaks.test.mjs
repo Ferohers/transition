@@ -1,6 +1,55 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkScenarioLeaks, diffSnapshot, measureWindows, requestJson } from './floor-leaks.mjs';
+import { checkScenarioLeaks, diffSnapshot, measureWindows, readMemoryDump, requestJson } from './floor-leaks.mjs';
+
+const processName = (pid, name) => ({ name: 'process_name', pid, args: { name } });
+const totals = (pid, value) => ({ pid, args: { dumps: { process_totals: { private_footprint_bytes: value } } } });
+const allocations = (pid, allocators) => ({ pid, args: { dumps: { allocators } } });
+const bytes = (value, live) => ({ attrs: { size: { value }, allocated_objects_size: { value: live } } });
+
+test('memory dump follows the marked tab and separates overlapping renderer, GPU and browser figures', () => {
+  const events = [
+    processName(1, 'Browser'), processName(2, 'Renderer'), processName(3, 'GPU Process'),
+    totals(2, 'ffff'), allocations(2, { 'blink_gc/main/heap': bytes('ffff') }),
+    totals(3, '4000'), totals(4, '8000'), totals(1, '2000'),
+    allocations(3, { gpu: bytes('2000'), 'gpu/angle': bytes('1000'),
+      'gpu/shared_images': bytes('800'), 'gpu/transfer_memory': bytes('800') }),
+    allocations(4, { 'blink_gc/main/heap': bytes('c00', '400'), gpu: bytes('400'),
+      'gpu/transfer_buffer_memory': bytes('400'),
+      malloc: bytes('1800', '1000'), partition_alloc: bytes('800'), v8: bytes('1000') }),
+    { name: 'leak-mark', pid: 4 }, processName(3, 'GPU Process'),
+  ];
+  const { metrics: m } = readMemoryDump(events);
+  assert.deepEqual([m.rendererPid, m.privKiB, m.browserPid, m.browserPrivKiB, m.gpuPid, m.gpuPrivKiB],
+    [4, 32, 1, 8, 3, 16]);
+  assert.deepEqual([m.rendererGpuKiB, m.gpuAllocKiB, m.gpuAngleKiB, m.gpuSharedImagesKiB], [1, 8, 4, 2]);
+  assert.deepEqual([m.rendererTransferKiB, m.gpuTransferKiB], [1, 2]);
+  assert.deepEqual([m.mallocKiB, m.mallocLiveKiB, m.partitionKiB, m.v8KiB, m.blinkLvKiB], [6, 4, 2, 4, 1]);
+});
+
+test('missing, ambiguous and zero measurements stay distinct', () => {
+  const events = [{ name: 'leak-mark', pid: 4 }, totals(4, '1000'),
+    allocations(4, { 'blink_gc/main/heap': bytes('800'), malloc: bytes('400', '0') }),
+    processName(1, 'GPU Process'), processName(2, 'GPU Process'), totals(1, '1000')];
+  const { metrics: m } = readMemoryDump(events);
+  assert.equal(m.mallocLiveKiB, 0);
+  for (const key of ['gpuPid', 'gpuPrivKiB', 'browserPrivKiB', 'rendererGpuKiB', 'gpuAllocKiB']) {
+    assert.equal(m[key], null, key);
+  }
+  assert.throws(() => readMemoryDump(events.slice(1)), /marked renderer/);
+});
+
+test('an absent GPU allocator tree never borrows the tab’s GPU counters', () => {
+  const { metrics } = readMemoryDump([
+    { name: 'leak-mark', pid: 4 }, processName(1, 'GPU Process'), totals(1, '4000'),
+    allocations(4, { 'blink_gc/main/heap': bytes('800'), gpu: bytes('1000') }),
+  ]);
+  assert.equal(metrics.gpuPrivKiB, 16);
+  assert.equal(metrics.rendererGpuKiB, 4);
+  assert.equal(metrics.gpuAllocKiB, null);
+  assert.equal(metrics.gpuAngleKiB, null);
+  assert.equal(metrics.privKiB, null);
+});
 
 test('fixture releases responses after parsing, on invalid JSON and on HTTP errors', async () => {
   for (const status of [200, 201, 204, 503]) {

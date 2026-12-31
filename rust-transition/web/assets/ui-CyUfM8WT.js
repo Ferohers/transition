@@ -3917,11 +3917,13 @@ const useStore = create((set2, get) => ({
     if (!OFFICE_WINDOW.addsAgents) return s;
     if (s.agents.some((a) => a.id === agent.id)) return s;
     const agents = agent.isGod ? [agent, ...s.agents] : [...s.agents, agent];
-    const archivedAgents = s.archivedAgents.filter((a) => a.id !== agent.id);
+    const archivedAgents = s.archivedAgents.some((a) => a.id === agent.id)
+      ? s.archivedAgents.filter((a) => a.id !== agent.id)
+      : s.archivedAgents;
     const restorableAgents = s.restorableAgents.filter((a) => a.id !== agent.id);
     const selectedId = opts?.keepSelection ? s.selectedId : agent.id;
     persistAgents(agents, selectedId);
-    persistArchived(archivedAgents);
+    if (archivedAgents !== s.archivedAgents) persistArchived(archivedAgents);
     if (restorableAgents.length !== s.restorableAgents.length) persistRestorable(restorableAgents);
     return {
       agents,

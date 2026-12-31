@@ -400,13 +400,19 @@ scrubWakeSpamQueues();
   let rosterWriteSeq = 0;
   let savedRosterSeq = 0;
 
+  function rosterFieldKey(value) {
+    // Reuse strings. Reserve a leading NUL for JSON snapshots so text like "[]" stays distinct.
+    if (typeof value === 'string' && !value.startsWith('\0')) return value;
+    return value === undefined ? undefined : '\0' + JSON.stringify(value);
+  }
+
   function agentFieldValues(snapshot, fields) {
     const map = new Map();
     for (const list of [snapshot?.agents, snapshot?.archived, snapshot?.restorable]) {
       if (!Array.isArray(list)) continue;
       for (const agent of list) {
         if (typeof agent?.id === 'string') {
-          map.set(agent.id, fields.map((field) => JSON.stringify(agent[field])));
+          map.set(agent.id, fields.map((field) => rosterFieldKey(agent[field])));
         }
       }
     }

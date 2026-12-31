@@ -144,6 +144,31 @@ try {
   assert.deepEqual(registry.agents.third.residentCreation.matches, ['first','second']);
   console.log(engine, 'Duplicate review, cancellation, stale and explicit approval verified');
   console.log(engine, 'Grouping saved both ways, delayed and failed startup recovered, folds and roster preserved');
+
+  // Exercise the real store without starting another provider.
+  const archive = await page.evaluate(async () => {
+    const url = document.querySelector('link[href$="/assets/ui-CyUfM8WT.js"]').href;
+    const { eb: store } = await import(url);
+    const first = store.getState().agents.find(a => a.id === 'first');
+    store.getState().archiveAgent(first.id);
+    const before = store.getState().archivedAgents;
+    const set = Storage.prototype.setItem;
+    const writes = [];
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'cth.archivedAgents') writes.push(JSON.parse(value).map(a => a.id));
+      return set.call(this, key, value);
+    };
+    try {
+      store.getState().addAgent({ ...first, id: 'other', ptyId: 'pty-other' });
+      const reused = store.getState().archivedAgents === before;
+      store.getState().addAgent(first);
+      return { reused, writes, remaining: store.getState().archivedAgents.length };
+    } finally {
+      Storage.prototype.setItem = set;
+    }
+  });
+  assert.deepEqual(archive, { reused: true, writes: [[]], remaining: 0 });
+  console.log(engine, 'Only reopening the matching ID rewrote Archive');
 } finally {
   await browser.close();
 }

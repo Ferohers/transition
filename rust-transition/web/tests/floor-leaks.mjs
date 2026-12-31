@@ -2,6 +2,44 @@
 // Comparing steady-state window (B -> C) separately from warm-up (A -> B) separates
 // real linear leaks from one-time JIT compilation, pool warm-up, and bounded browser caches.
 
+// Chrome reports private footprints and allocator trees in separate events.
+// A renderer can have its own gpu tree. Never use that to identify the GPU process.
+export function readMemoryDump(events) {
+  const rendererPid = events.find(e => e.name === 'leak-mark')?.pid;
+  const tree = (pid, key) => events.find(e => e.pid === pid && e.args?.dumps?.allocators?.[key])?.args.dumps.allocators;
+  const allocs = tree(rendererPid, 'blink_gc/main/heap');
+  if (rendererPid == null || !allocs) throw new Error('Missing marked renderer in Chromium memory dump');
+  const processId = name => {
+    const ids = new Set(events.filter(e => e.name === 'process_name' && e.args.name === name).map(e => e.pid));
+    return ids.size === 1 ? [...ids][0] : null;
+  };
+  const browserPid = processId('Browser');
+  const gpuPid = processId('GPU Process');
+  const kib = hex => hex == null ? null : Math.round(parseInt(hex, 16) / 1024);
+  const footprint = pid => kib(events.find(e => e.pid === pid && e.args?.dumps?.process_totals)
+    ?.args.dumps.process_totals.private_footprint_bytes);
+  const sizes = entries => (path, key = 'size') => kib(entries?.[path]?.attrs?.[key]?.value);
+  const size = sizes(allocs);
+  const gpuSize = sizes(tree(gpuPid, 'gpu'));
+  return { allocs, metrics: {
+    rendererPid, privKiB: footprint(rendererPid),
+    browserPid, browserPrivKiB: footprint(browserPid),
+    gpuPid, gpuPrivKiB: footprint(gpuPid),
+    gpuAllocKiB: gpuSize('gpu'), gpuAngleKiB: gpuSize('gpu/angle'), gpuSharedImagesKiB: gpuSize('gpu/shared_images'),
+    gpuTransferKiB: gpuSize('gpu/transfer_memory'),
+    rendererGpuKiB: size('gpu'), rendererSharedKiB: size('shared_memory'),
+    rendererTransferKiB: size('gpu/transfer_buffer_memory'),
+    v8KiB: size('v8'),
+    v8OldKiB: size('v8/main/heap/old_space', 'allocated_objects_size'),
+    v8CodeKiB: size('v8/main/heap/code_space', 'allocated_objects_size'),
+    blinkKiB: size('blink_gc/main/heap'),
+    blinkLvKiB: size('blink_gc/main/heap', 'allocated_objects_size'),
+    canvasKiB: size('canvas'),
+    mallocKiB: size('malloc'), mallocLiveKiB: size('malloc', 'allocated_objects_size'),
+    partitionKiB: size('partition_alloc'), partitionLiveKiB: size('partition_alloc/allocated_objects'),
+  } };
+}
+
 // Playwright retains each response body until disposal, including full roster reads.
 export async function requestJson(request, url, method, data) {
   const response = await request.fetch(url.href, { method, data });

@@ -109,6 +109,15 @@ in `networkTracking`. Use the same mode for revision comparisons. After a
 Playwright update, exercise both modes with a short interval to check the
 Chromium session adapter.
 
+If the idle or interactive fixture fails to open Home or place eight residents,
+look for `Floor readiness` in the job's `measurements.log`. It reports the
+failed wait, tag and placement counts, pane visibility, selected same-origin
+resource timings and browser errors. Status zero means no HTTP status was
+available. Check the loading errors before inferring a connection failure.
+The [shared check](web/tests/floor-ready.mjs) reads existing browser records
+only on failure, then rethrows the original error. An unavailable page can
+leave `state` null.
+
 For four hours including warm-up, take 48 five-minute intervals.
 
 ```sh
@@ -194,6 +203,25 @@ as the pass status. A pass can include small positive growth. Set
 Mixed runs visit Tasks and return Home before each snapshot. Compare logs
 with the same `checkpointRoute` and renderer. The extra navigation is outside
 the tick count. It can change the number of ticks completed in a timed run.
+
+Set `OFFICE_LEAK_SOAK_LOG` to a fresh file for one JSON record per mixed
+checkpoint. The hosted endurance job saves these records in `samples.ndjson`.
+Check `rendererPid`, `browserPid` and `gpuPid` within a run before comparing
+process footprints. A PID change starts a new series. Missing or ambiguous
+process information and unavailable counters appear as `null`.
+
+| Scope | Reading in KiB |
+| --- | --- |
+| Marked Office renderer | `privKiB` is the tab process's private footprint. Compare `mallocKiB` and `partitionKiB` with their `LiveKiB` counterparts, and `v8KiB` with live old and code space. |
+| Renderer graphics | `rendererGpuKiB` and `rendererSharedKiB` track the tab process's GPU and shared memory allocator trees. |
+| GPU process | `gpuPrivKiB` is its private footprint. `gpuAllocKiB` is Chrome's GPU allocator total. `gpuAngleKiB` and `gpuSharedImagesKiB` are subtrees. |
+| Browser process | `browserPrivKiB` is private memory of the main browser process. |
+
+Compare `rendererTransferKiB` and `gpuTransferKiB` to their respective GPU
+totals to see whether transfers account for a change in either process.
+These readings overlap. Never add them together or treat the GPU process's
+footprint as dedicated video memory. Canvas2D can also use a GPU process.
+The extra counters reuse the same trace and do not change pass thresholds.
 
 With `OFFICE_LEAK_FOCUS=archive`, each `Archive progress` line includes JSON
 at baseline, every 50 cycles within each window and at each window end.

@@ -7,7 +7,8 @@ import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
-import { checkScenarioLeaks, diffSnapshot, measureWindows, requestJson } from './floor-leaks.mjs';
+import { waitForFloor } from './floor-ready.mjs';
+import { checkScenarioLeaks, diffSnapshot, measureWindows, readMemoryDump, requestJson } from './floor-leaks.mjs';
 
 function disableNetworkTracking() {
   const require = createRequire(import.meta.url);
@@ -151,23 +152,12 @@ async function runRendererSuite(rendererName) {
     const pageErrors = [];
     page.on('pageerror', e => pageErrors.push(e.message));
 
-    async function waitHomeReady(p) {
-      try {
-        await p.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
-      } catch (err) {
-        const diag = await p.evaluate(() => ({
-          href: location.href,
-          tags: document.querySelectorAll('[data-home-tag]').length,
-          placed: document.querySelectorAll('[data-home-tag][data-place]').length,
-          panes: [...document.querySelectorAll('[data-office-pane]')].map(e => [e.dataset.officePane, getComputedStyle(e).display]),
-        })).catch(() => null);
-        throw new Error(`waitHomeReady failed: ${JSON.stringify(diag)} errors=${JSON.stringify(pageErrors)}: ${err.message}`);
-      }
-      await p.waitForTimeout(120);
+    async function waitHomeReady(url) {
+      await waitForFloor(page, pageErrors, { url, waitUntil: 'domcontentloaded', timeout: 25000 });
+      await page.waitForTimeout(120);
     }
 
-    await page.goto(focus === 'soak' ? new URL('?floorDemo=1', base).href : base.href, { waitUntil: 'domcontentloaded' });
-    await waitHomeReady(page);
+    await waitHomeReady(focus === 'soak' ? new URL('?floorDemo=1', base).href : base.href);
 
     const activeRenderer = await page.locator('[data-floor-edge] canvas').first().evaluate(canvas => {
       if (canvas.getContext('webgl2') || canvas.getContext('webgl')) return 'webgl';
@@ -185,7 +175,7 @@ async function runRendererSuite(rendererName) {
       await btn.waitFor({ timeout: 10000 });
       await btn.click();
       if (screen === 'home') {
-        await waitHomeReady(page);
+        await waitHomeReady();
         await page.waitForFunction(() => window.__wsProbe.terminalsClosed(), undefined, { timeout: 5000 });
       } else {
         await page.waitForTimeout(150);
@@ -304,7 +294,8 @@ async function runRendererSuite(rendererName) {
 
       // Detailed Blink / memory-infra dump
       const events = [];
-      const collect = ({ value }) => events.push(...value.filter(e => e.args?.dumps || e.name === 'leak-mark'));
+      const collect = ({ value }) => events.push(...value.filter(e =>
+        e.args?.dumps || e.name === 'leak-mark' || e.name === 'process_name'));
       trace.on('Tracing.dataCollected', collect);
       await trace.send('Tracing.start', { categories: '-*,blink.user_timing,disabled-by-default-memory-infra' });
       await page.evaluate(() => { performance.mark('leak-mark'); performance.clearMarks('leak-mark'); });
@@ -314,12 +305,7 @@ async function runRendererSuite(rendererName) {
       await done;
       trace.off('Tracing.dataCollected', collect);
 
-      const pid = events.find(e => e.name === 'leak-mark')?.pid;
-      const renderer = events.find(e => e.pid === pid && e.args.dumps?.allocators?.['blink_gc/main/heap']);
-      const totals = events.find(e => e.pid === pid && e.args.dumps?.process_totals)?.args.dumps.process_totals;
-      const allocs = renderer.args.dumps.allocators;
-      const kib = hex => hex == null ? null : Math.round(parseInt(hex, 16) / 1024);
-      const sz = (p, k = 'size') => kib(allocs[p]?.attrs?.[k]?.value);
+      const { allocs, metrics } = readMemoryDump(events);
 
       let canvases = 0, ctx2d = 0, plainText = 0;
       const blinkTypes = Object.create(null);
@@ -338,15 +324,9 @@ async function runRendererSuite(rendererName) {
 
       assert.ok(Object.keys(blinkTypes).length, 'missing Blink object counters');
       return {
-        privKiB: kib(totals?.private_footprint_bytes),
+        ...metrics,
         jsKiB: Math.round(heap.usedSize / 1024),
-        v8OldKiB: sz('v8/main/heap/old_space', 'allocated_objects_size'),
-        v8CodeKiB: sz('v8/main/heap/code_space', 'allocated_objects_size'),
         abKiB: Math.round(heap.backingStorageSize / 1024),
-        blinkKiB: sz('blink_gc/main/heap'),
-        blinkLvKiB: sz('blink_gc/main/heap', 'allocated_objects_size'),
-        canvasKiB: sz('canvas'),
-        mallocKiB: sz('malloc'),
         nodes: dom.nodes,
         listeners: dom.jsEventListeners,
         documents: dom.documents,
@@ -565,7 +545,7 @@ async function runRendererSuite(rendererName) {
       if (await page.locator('[data-screen="home"]').count()) {
         await page.locator('[data-screen="home"]').first().click();
       }
-      await waitHomeReady(page);
+      await waitHomeReady();
       await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
       await runScenario('8. 24-resident crowd & scenes (Office)', 2, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
         const crowdBtn = page.locator('.floor-demo .crowd');
@@ -613,7 +593,7 @@ async function runRendererSuite(rendererName) {
       }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
       // Restore default Office theme before WS/archive/soak tests
       await api('PATCH', 'config', { officeTheme: 'office' });
-      await waitHomeReady(page);
+      await waitHomeReady();
 
       // 11. WebSocket disconnect/reconnect & tab sleep/wake churn (exercises ws-client.js + triggerStateResync)
       const wsPty = await spawnLivePty('agent-1');
@@ -719,7 +699,7 @@ async function runRendererSuite(rendererName) {
         mark('cleanup');
       }, { v8OldKiBPerCycle: 50, blinkLvKiBPerCycle: 70 });
       await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-      await waitHomeReady(page);
+      await waitHomeReady();
     }
 
     // 13. Optional timed mixed soak across two symmetric windows (A -> B -> C)
@@ -847,6 +827,7 @@ async function runRendererSuite(rendererName) {
           `[SOAK ${label} | ${mins}m | ticks=${ticks}] ` +
           `priv=${privMiB} MiB (${snap.privKiB} KiB), v8Old=${snap.v8OldKiB} KiB, code=${snap.v8CodeKiB} KiB, ` +
           `blinkLv=${snap.blinkLvKiB} KiB, ab=${snap.abKiB} KiB, malloc=${snap.mallocKiB} KiB, canvas=${snap.canvasKiB} KiB, ` +
+          `gpuPriv=${snap.gpuPrivKiB ?? 'n/a'} KiB, gpuAlloc=${snap.gpuAllocKiB ?? 'n/a'} KiB, ` +
           `nodes=${snap.nodes}, lst=${snap.listeners}, cv=${snap.canvases}, ctx2d=${snap.ctx2d}, ` +
           `BG=${snap.BindGroup}, GC=${snap.GCManagedHash}, TexSrc=${snap.TextureSource}, Text=${snap.Text}, Gfx=${snap.Graphics}, ` +
           `EMPTYu/c=${snap.emptyUnload}/${snap.emptyChange}, errs=${pageErrors.length}`
